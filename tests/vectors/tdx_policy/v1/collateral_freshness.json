@@ -1,0 +1,341 @@
+{
+  "module_version": 1,
+  "schema": "chutes.tdx-policy-vectors.collateral_freshness",
+  "vectors": [
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "b200_fresh",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T18:55:10Z",
+        "nextUpdate": "2026-08-01T18:55:10Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "legacy_fresh",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T19:46:51Z",
+        "nextUpdate": "2026-08-01T19:46:51Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": false
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": 20,
+      "name": "floor_20_refused",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T18:55:10Z",
+        "nextUpdate": "2026-08-01T18:55:10Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": false
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": 17,
+      "name": "floor_below_module_floor_is_ignored",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T18:55:10Z",
+        "nextUpdate": "2026-08-01T18:55:10Z",
+        "tcbEvaluationDataNumber": 18,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": false
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "b200_older_than_30_days",
+      "now": 1785610800,
+      "now_utc": "2026-08-01T19:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T18:55:10Z",
+        "nextUpdate": "2026-08-01T18:55:10Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "legacy_inside_30_days_at_same_now",
+      "now": 1785610800,
+      "now_utc": "2026-08-01T19:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T19:46:51Z",
+        "nextUpdate": "2026-08-01T19:46:51Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": false
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "issued_after_now",
+      "now": 1782864000,
+      "now_utc": "2026-07-01T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T19:46:51Z",
+        "nextUpdate": "2026-08-01T19:46:51Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": false
+        },
+        {
+          "name": "collateral_age",
+          "passed": true
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "qe_identity_below_floor",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-07-02T19:46:51Z",
+        "nextUpdate": "2026-08-01T19:46:51Z",
+        "tcbEvaluationDataNumber": 18,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": true
+        },
+        {
+          "name": "collateral_age",
+          "passed": false
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "qe_identity_stale",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "issueDate": "2026-05-01T00:00:00Z",
+        "nextUpdate": "2026-08-01T19:46:51Z",
+        "tcbEvaluationDataNumber": 19,
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": false
+        },
+        {
+          "name": "collateral_age",
+          "passed": false
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "qe_identity_without_freshness_fields",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    },
+    {
+      "expected_checks": [
+        {
+          "name": "collateral_evaluation_number",
+          "passed": false
+        },
+        {
+          "name": "collateral_age",
+          "passed": false
+        }
+      ],
+      "minimum_evaluation_number": null,
+      "name": "qe_identity_not_json",
+      "now": 1783641600,
+      "now_utc": "2026-07-10T00:00:00Z",
+      "qe_identity_raw": "not json",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json"
+    }
+  ]
+}

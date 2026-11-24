@@ -1,0 +1,99 @@
+{
+  "baseline": {
+    "basis": {
+      "*": "zero row: only the manifest (min_tcb, platform_baseline) sets a Siena floor; a Bergamo part (the same CPUID, AMD 57926 Tables 2 and 3) whose VCEK chains to ARK-Genoa is held to this row too"
+    },
+    "min_tcb": {
+      "bootloader": 0,
+      "microcode": 0,
+      "snp": 0,
+      "tee": 0
+    },
+    "platform_info_forbidden_bits": 0,
+    "platform_info_required_bits": 0,
+    "processor_model": "Siena",
+    "required_mitigation_bits": 0
+  },
+  "description": "Captured Genoa v5 report (CPUID 19h/11h) against a Siena pin at its own TCB: the Genoa root and product name are Siena's too, so only the signed CPUID refuses it",
+  "expected_checks": [
+    {
+      "name": "report_version",
+      "passed": true
+    },
+    {
+      "name": "tcb_layout",
+      "passed": true
+    },
+    {
+      "name": "measurement",
+      "passed": true
+    },
+    {
+      "name": "not_debug",
+      "passed": true
+    },
+    {
+      "name": "policy",
+      "passed": true
+    },
+    {
+      "name": "vmpl",
+      "passed": true
+    },
+    {
+      "name": "processor_model",
+      "passed": false
+    },
+    {
+      "name": "signing_key",
+      "passed": true
+    },
+    {
+      "name": "baseline_available",
+      "passed": true
+    },
+    {
+      "name": "reported_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "committed_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "current_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "launch_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "mitigation_vectors",
+      "passed": true
+    },
+    {
+      "name": "platform_info",
+      "passed": true
+    }
+  ],
+  "expected_chip_id": null,
+  "matched_model": "Siena",
+  "name": "real_genoa_v5_under_siena_pin",
+  "pin": {
+    "expected_vmpl": 0,
+    "id_key_digest": null,
+    "measurement": "D4985A288813DF3838CD3D0FBFB884D0023A5A00B7B6449F452AACF1C3B844304F3829166C32C1F1D78E5EC02984C414",
+    "min_tcb": {
+      "bootloader": 7,
+      "microcode": 72,
+      "snp": 23,
+      "tee": 0
+    },
+    "policy": 196608,
+    "processor_model": "Siena"
+  },
+  "signed_data_hex": "05000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000c00000000001c5825000000000000000000000000000000f5be69dac89af7ec4647e8016158b0cb2a9cb86043589de79bf773a9c76437d2cb23ef0e07eec6d34e69dc904bed9b50ee859093613e6111e7edbdad3f1d69c5d4985a288813df3838cd3d0fbfb884d0023a5a00b7b6449f452aacf1c3b844304f3829166c32c1f1d78e5ec02984c4140000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000a649b7c63d471413847b9c4af6de26c70135c39b65494c51fd016112baa1caa7ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0c00000000001c5819110100000000000000000000000000000000000000000030a58f763ecd6c9a89a578539bae9ae74acd7712b754dd123b0a67c78d913390e74aedb5e0c4795a71b65e7c4a61c45f75838abe028173b933f9b77c169cf4ee0c00000000001c58023a0100023a01000c00000000001c580f000000000000000f000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "source": "real",
+  "vcek_product_name": "Genoa"
+}

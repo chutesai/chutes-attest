@@ -1,0 +1,105 @@
+{
+  "baseline": {
+    "basis": {
+      "*": "zero row: only the manifest (min_tcb, platform_baseline) sets a Turin floor; TURIN_STRICT_BASELINE_PENDING holds the stricter bulletin values, which a host below them meets only after a platform firmware update"
+    },
+    "min_tcb": {
+      "bootloader": 0,
+      "fmc": 0,
+      "microcode": 0,
+      "snp": 0,
+      "tee": 0
+    },
+    "platform_info_forbidden_bits": 0,
+    "platform_info_required_bits": 0,
+    "processor_model": "Turin",
+    "required_mitigation_bits": 0
+  },
+  "description": "A version-2 body carries no CPUID, so it cannot satisfy a Turin pin",
+  "expected_checks": [
+    {
+      "name": "report_version",
+      "passed": true
+    },
+    {
+      "name": "tcb_layout",
+      "passed": true
+    },
+    {
+      "name": "measurement",
+      "passed": true
+    },
+    {
+      "name": "not_debug",
+      "passed": true
+    },
+    {
+      "name": "policy",
+      "passed": true
+    },
+    {
+      "name": "vmpl",
+      "passed": true
+    },
+    {
+      "name": "id_key_digest",
+      "passed": true
+    },
+    {
+      "name": "processor_model",
+      "passed": false
+    },
+    {
+      "name": "signing_key",
+      "passed": true
+    },
+    {
+      "name": "baseline_available",
+      "passed": true
+    },
+    {
+      "name": "reported_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "committed_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "current_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "launch_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "mitigation_vectors",
+      "passed": true
+    },
+    {
+      "name": "platform_info",
+      "passed": true
+    }
+  ],
+  "expected_chip_id": null,
+  "matched_model": "Turin",
+  "name": "synthetic_turin_v2_no_cpuid",
+  "pin": {
+    "expected_vmpl": 0,
+    "id_key_digest": "205D689B43CF1B46B0CDDB785CB8D08502DFF8D5EE730501C9223FC4A15FA005A0EE09C3D60FD775F7392AFFE0E562EA",
+    "measurement": "DC9616E0D965F82E0E0E23714112BBF63E1019DDFDF0D3301D332841BD4CE438B2262493D89E8BB77BF40236D006DEA5",
+    "min_tcb": {
+      "bootloader": 9,
+      "fmc": 1,
+      "microcode": 81,
+      "snp": 5,
+      "tee": 2
+    },
+    "policy": 196608,
+    "processor_model": "Turin"
+  },
+  "signed_data_hex": "020000000000000000000300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001090205000000510000000000000000000000000000000011111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222dc9616e0d965f82e0e0e23714112bbf63e1019ddfdf0d3301d332841bd4ce438b2262493d89e8bb77bf40236d006dea5904425f9907f754c9a3b73988b988e10a924637b2db7e8519ab99f651a793974205d689b43cf1b46b0cddb785cb8d08502dff8d5ee730501c9223fc4a15fa005a0ee09c3d60fd775f7392affe0e562ea5c11745455be0373ebfa70743cc3a566355b2cb70d7cf63b11b2fb0f9246badd742630fcb7c10761397e3650e21678170000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001090205000000511a0201000000000000000000000000000000000000000000ee66222a8fd586e70000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010902050000005100370100003701000109020500000051000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "source": "synthetic",
+  "vcek_product_name": "Turin"
+}

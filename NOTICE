@@ -1,0 +1,29 @@
+chutes-attest
+Copyright Chutes Global Corp (https://chutes.ai)
+
+This repository is licensed under the PolyForm Shield License 1.0.0 (LICENSE,
+https://polyformproject.org/licenses/shield/1.0.0), except the third-party material below. It is
+published by its owners and included unchanged so the verifier can pin it and the tests can use it.
+
+chutes_attest/intel_root.py
+    The Intel SGX Provisioning Certification Root CA certificate, published by Intel.
+
+chutes_attest/gcp_vtpm.py
+    The GCE EK/AK CA root certificate, published by Google.
+
+chutes_attest/gce_endorsement.py
+    The GCE confidential-computing TCB root certificate (GCE-cc-tcb-root_1), published by Google.
+
+tests/assets/
+    - Intel: the DCAP collateral in gcp_tdx_offline/documents.json (TCB Info, QE Identity, their
+      signing chains and the CRLs) and the PCK certificate chains embedded in the TDX quotes
+      (quote.bin, gcp_tdx_offline/quote.bin).
+    - AMD: the KDS certificate chains and CRLs (snp/kds-genoa-cert_chain.pem, snp/kds-genoa/,
+      snp/kds-genoa-crl-20261103.der, snp/kds-turin-cert_chain.pem), the VCEKs (snp/*vcek*.der)
+      and the certificates in the GCE certificate tables (snp/gcp-aux.bin,
+      snp/gcp-aux-20261003.bin).
+    - Google: the firmware launch endorsements (gce/*.binarypb and the one in
+      gcp_tdx_offline/documents.json), the GCE confidential-computing TCB root
+      (gce/GCE-cc-tcb-root_1.crt) and the EK/AK CA intermediate (snp/gcp-ak-intermediate.pem).
+    The quotes and reports themselves were produced by Chutes' instances; they, pin-set.json,
+    collateral.json, the SHA256SUMS file and the READMEs are covered by the licence above.

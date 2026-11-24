@@ -1,0 +1,1691 @@
+{
+  "module_version": 1,
+  "schema": "chutes.tdx-policy-vectors.verdicts",
+  "vectors": [
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_UpToDate",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_UpToDate_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_SWHardeningNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SWHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_SWHardeningNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SWHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_ConfigurationNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_ConfigurationNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_ConfigurationAndSWHardeningNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationAndSWHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_ConfigurationAndSWHardeningNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationAndSWHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_OutOfDate",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OutOfDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_OutOfDate_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OutOfDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_OutOfDateConfigurationNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OutOfDateConfigurationNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_OutOfDateConfigurationNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OutOfDateConfigurationNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_Revoked",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "Revoked"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_Revoked_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "Revoked"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_SwHardeningNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SwHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_SwHardeningNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SwHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_ConfigurationAndSwHardeningNeeded",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationAndSwHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_ConfigurationAndSwHardeningNeeded_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "ConfigurationAndSwHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_OK",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_OK_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "OK"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_SW_HARDENING_NEEDED",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SW_HARDENING_NEEDED"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_SW_HARDENING_NEEDED_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SW_HARDENING_NEEDED"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_Unknown",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "Unknown"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "miscased_Unknown_allow_advisories",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "Unknown"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": false
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "status_missing",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "td_attributes": "0000001000000000"
+          }
+        }
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": false
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_refused_by_default",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": false
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_refused_with_allow_only",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [
+        "INTEL-SA-00614"
+      ],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_accepted_when_named",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [
+        "INTEL-SA-00000"
+      ],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": false
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_refused_when_other_id_named",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [
+        "INTEL-SA-00614"
+      ],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": false
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_refused_when_one_of_two_named",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614",
+          "INTEL-SA-00615"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [
+        "INTEL-SA-00614"
+      ],
+      "allow_advisories": true,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "needed_status_with_named_advisory",
+      "verified": {
+        "advisory_ids": [
+          "INTEL-SA-00614"
+        ],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "SWHardeningNeeded"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": false
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "advisories_not_a_list",
+      "verified": {
+        "advisory_ids": "INTEL-SA-00614",
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_sept_ve_disable_absent",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000000000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_reserved_tud_bit1",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0200001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_reserved_sec_bit8",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0001001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_reserved_sec_bit29",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000003000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_reserved_other_bit32",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001001000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_perfmon_bit63",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000080"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_production",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0000001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_pks_kl_allowed",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "000000d000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": true
+        },
+        {
+          "name": "not_debug",
+          "passed": false
+        }
+      ],
+      "name": "attributes_debug",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "0100001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": false
+        }
+      ],
+      "name": "attributes_missing",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": true
+        }
+      ],
+      "name": "attributes_short",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "00000010"
+          }
+        },
+        "status": "UpToDate"
+      }
+    },
+    {
+      "accepted_advisory_ids": [],
+      "allow_advisories": false,
+      "expected_checks": [
+        {
+          "name": "tcb_status",
+          "passed": true
+        },
+        {
+          "name": "advisories",
+          "passed": true
+        },
+        {
+          "name": "td_attributes",
+          "passed": false
+        },
+        {
+          "name": "not_debug",
+          "passed": false
+        }
+      ],
+      "name": "attributes_not_hex",
+      "verified": {
+        "advisory_ids": [],
+        "report": {
+          "TD10": {
+            "mr_td": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "report_data": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            "rt_mr0": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "rt_mr1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "rt_mr2": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "rt_mr3": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "td_attributes": "zz00001000000000"
+          }
+        },
+        "status": "UpToDate"
+      }
+    }
+  ]
+}

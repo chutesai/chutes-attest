@@ -1,0 +1,18 @@
+{
+  "description": "A min_tcb without the microcode component is rejected by from_mapping",
+  "expected_error": "from_mapping",
+  "name": "pin_partial_min_tcb",
+  "pin": {
+    "expected_vmpl": 0,
+    "id_key_digest": "205D689B43CF1B46B0CDDB785CB8D08502DFF8D5EE730501C9223FC4A15FA005A0EE09C3D60FD775F7392AFFE0E562EA",
+    "measurement": "DC9616E0D965F82E0E0E23714112BBF63E1019DDFDF0D3301D332841BD4CE438B2262493D89E8BB77BF40236D006DEA5",
+    "min_tcb": {
+      "bootloader": 7,
+      "snp": 23,
+      "tee": 0
+    },
+    "policy": 196608,
+    "processor_model": "Genoa"
+  },
+  "source": "synthetic"
+}

@@ -1,0 +1,719 @@
+{
+  "module_version": 1,
+  "raw_quote_asset": "quote.bin",
+  "schema": "chutes.tdx-policy-vectors.tcb_resolution",
+  "vectors": [
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "advisory_ids": [],
+        "status": "UpToDate"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "b200_tdx03",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        3,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        3,
+        3,
+        2,
+        2,
+        4,
+        1,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "advisory_ids": [],
+        "status": "UpToDate"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "legacy_tdx01",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json",
+      "tee_tcb_svn": [
+        6,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        3,
+        3,
+        2,
+        2,
+        4,
+        1,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "advisory_ids": [
+          "INTEL-SA-01036",
+          "INTEL-SA-01099"
+        ],
+        "status": "OutOfDate"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "tdx01_svn5",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json",
+      "tee_tcb_svn": [
+        5,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "advisory_ids": [
+          "INTEL-SA-01036",
+          "INTEL-SA-01099"
+        ],
+        "status": "OutOfDate"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "b200_tdx01_svn4",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        4,
+        1,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "No matching platform TCB level found"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "b200_without_module_skip",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        0,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "Unsupported TDX module major SVN"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "unsupported_module_major_svn",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        99,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "TDX module MRSIGNER mismatch"
+      },
+      "mr_signer_seam": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111",
+      "name": "mrsigner_mismatch",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        3,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "TDX module SEAMATTRIBUTES mismatch"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "seam_attributes_mismatch",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0100000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        3,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        4,
+        4,
+        2,
+        2,
+        4,
+        1,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "No matching platform TCB level found"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "pce_svn_below_every_level",
+      "pce_svn": 0,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_00A06D080000.json",
+      "tee_tcb_svn": [
+        3,
+        3,
+        4,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        3,
+        3,
+        2,
+        2,
+        4,
+        1,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "QE ISVSVN 6 is below every authenticated QE Identity TCB level"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "qe_isvsvn_below_minimum",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 7
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json",
+      "tee_tcb_svn": [
+        6,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        3,
+        3,
+        2,
+        2,
+        4,
+        1,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "advisory_ids": [
+          "INTEL-SA-QE"
+        ],
+        "status": "OutOfDate"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "qe_out_of_date_downgrades",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "TD_QE",
+        "tcbLevels": [
+          {
+            "advisoryIDs": [
+              "INTEL-SA-QE"
+            ],
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "OutOfDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json",
+      "tee_tcb_svn": [
+        6,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "cpu_svn": [
+        3,
+        3,
+        2,
+        2,
+        4,
+        1,
+        0,
+        5,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "expected": {
+        "error": "Authenticated QE Identity has an unsupported id or version"
+      },
+      "mr_signer_seam": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "name": "qe_identity_wrong_id",
+      "pce_svn": 13,
+      "qe_identity": {
+        "id": "QE",
+        "tcbLevels": [
+          {
+            "tcb": {
+              "isvsvn": 4
+            },
+            "tcbStatus": "UpToDate"
+          }
+        ],
+        "version": 2
+      },
+      "seam_attributes": "0000000000000000",
+      "tcb_info_asset": "tdx_tcb_90C06F000000.json",
+      "tee_tcb_svn": [
+        6,
+        1,
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  ]
+}

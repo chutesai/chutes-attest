@@ -1,0 +1,109 @@
+{
+  "baseline": {
+    "basis": {
+      "bootloader": "7: built-in floor; a manifest's min_tcb or platform_baseline raises it",
+      "microcode": "72: built-in floor; a manifest's min_tcb or platform_baseline raises it (below the microcode level AMD's bulletins name)",
+      "platform_info_forbidden_bits": "0: nothing forbidden",
+      "platform_info_required_bits": "0: none built in; a manifest's platform_baseline can require it (AMD-SB-3015 names ALIAS_CHECK_COMPLETE, bit 5)",
+      "required_mitigation_bits": "0: none built in; a manifest's platform_baseline can require it (AMD-SB-3020 names mitigation-vector bit 1, mask 0x2)",
+      "snp": "23: built-in floor; a manifest's min_tcb or platform_baseline raises it (below the SNP level AMD's bulletins name)",
+      "tee": "0: built-in floor; a manifest's min_tcb or platform_baseline raises it"
+    },
+    "min_tcb": {
+      "bootloader": 7,
+      "microcode": 72,
+      "snp": 23,
+      "tee": 0
+    },
+    "platform_info_forbidden_bits": 0,
+    "platform_info_required_bits": 0,
+    "processor_model": "Genoa",
+    "required_mitigation_bits": 0
+  },
+  "description": "v2 body (no CPUID, no vectors) at the built-in Genoa floor under the built-in Genoa row",
+  "expected_checks": [
+    {
+      "name": "report_version",
+      "passed": true
+    },
+    {
+      "name": "tcb_layout",
+      "passed": true
+    },
+    {
+      "name": "measurement",
+      "passed": true
+    },
+    {
+      "name": "not_debug",
+      "passed": true
+    },
+    {
+      "name": "policy",
+      "passed": true
+    },
+    {
+      "name": "vmpl",
+      "passed": true
+    },
+    {
+      "name": "id_key_digest",
+      "passed": true
+    },
+    {
+      "name": "processor_model",
+      "passed": true
+    },
+    {
+      "name": "signing_key",
+      "passed": true
+    },
+    {
+      "name": "baseline_available",
+      "passed": true
+    },
+    {
+      "name": "reported_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "committed_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "current_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "launch_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "mitigation_vectors",
+      "passed": true
+    },
+    {
+      "name": "platform_info",
+      "passed": true
+    }
+  ],
+  "expected_chip_id": null,
+  "matched_model": "Genoa",
+  "name": "synthetic_v2_pin_floor_only",
+  "pin": {
+    "expected_vmpl": 0,
+    "id_key_digest": "205D689B43CF1B46B0CDDB785CB8D08502DFF8D5EE730501C9223FC4A15FA005A0EE09C3D60FD775F7392AFFE0E562EA",
+    "measurement": "DC9616E0D965F82E0E0E23714112BBF63E1019DDFDF0D3301D332841BD4CE438B2262493D89E8BB77BF40236D006DEA5",
+    "min_tcb": {
+      "bootloader": 7,
+      "microcode": 72,
+      "snp": 23,
+      "tee": 0
+    },
+    "policy": 196608,
+    "processor_model": "Genoa"
+  },
+  "signed_data_hex": "020000000000000000000300000000000000000000000000000000000000000000000000000000000000000000000000000000000000000007000000000017480000000000000000000000000000000011111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222dc9616e0d965f82e0e0e23714112bbf63e1019ddfdf0d3301d332841bd4ce438b2262493d89e8bb77bf40236d006dea5904425f9907f754c9a3b73988b988e10a924637b2db7e8519ab99f651a793974205d689b43cf1b46b0cddb785cb8d08502dff8d5ee730501c9223fc4a15fa005a0ee09c3d60fd775f7392affe0e562ea5c11745455be0373ebfa70743cc3a566355b2cb70d7cf63b11b2fb0f9246badd742630fcb7c10761397e3650e216781700000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000070000000000174819110100000000000000000000000000000000000000000063cd21c1416ce4591c9a7dce111b494c46421cc9e4498aaf95d9245e84517d0a0a1b07af308ca0ffc63dd4ec82a5529121df29e979d70e64016cdcb9dd9e984a070000000000174800370100003701000700000000001748000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "source": "synthetic",
+  "vcek_product_name": "Genoa"
+}

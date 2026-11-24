@@ -1,0 +1,60 @@
+{
+  "module_version": 1,
+  "schema": "chutes.tdx-policy-vectors.fallback_gate",
+  "vectors": [
+    {
+      "expected": true,
+      "library_version": "0.5.3",
+      "message": "No matching TCB level found",
+      "name": "audited_bare_message"
+    },
+    {
+      "expected": true,
+      "library_version": "0.5.3",
+      "message": "Verification failed: No matching TCB level found",
+      "name": "audited_wrapped_message"
+    },
+    {
+      "expected": false,
+      "library_version": "0.5.4",
+      "message": "Verification failed: No matching TCB level found",
+      "name": "newer_library"
+    },
+    {
+      "expected": false,
+      "library_version": "0.3.12",
+      "message": "No matching TCB level found",
+      "name": "older_library"
+    },
+    {
+      "expected": false,
+      "library_version": null,
+      "message": "No matching TCB level found",
+      "name": "unknown_library"
+    },
+    {
+      "expected": false,
+      "library_version": "0.5.3",
+      "message": "wrapped No matching TCB level found failure",
+      "name": "other_message"
+    },
+    {
+      "expected": false,
+      "library_version": "0.5.3",
+      "message": "No matching platform TCB level found",
+      "name": "platform_resolver_message"
+    },
+    {
+      "expected": false,
+      "library_version": "0.5.3",
+      "message": "No matching TCB level found.",
+      "name": "trailing_period"
+    },
+    {
+      "expected": false,
+      "library_version": "0.5.3",
+      "message": "Verification failed: invalid quote signature",
+      "name": "signature_failure"
+    }
+  ]
+}

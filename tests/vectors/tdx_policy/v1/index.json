@@ -1,0 +1,16 @@
+{
+  "assets": {
+    "quote.bin": "785794a03d0475d914fa85644bd58ba43dd1d82970d7ac1ae64b990d8dc85177",
+    "tdx_tcb_00A06D080000.json": "9bd035998e3e3b74c33151e3fbe5653ce097f0ac76bcfa00fbda916ed485aad2",
+    "tdx_tcb_90C06F000000.json": "9e95be1bdc6a5b895ab3d4a8143eafb23fbf510a1e4082a4b9466566ebc6e169"
+  },
+  "dcap_qvl_audited_version": "0.5.3",
+  "files": {
+    "collateral_freshness.json": "9eed3196bf71b7f673767c2b72790f04de194c41c4ac3aadf4048b22ea1d9e14",
+    "fallback_gate.json": "1456f8ac4302fa0766afe981c34e9dbe3ecb764199eb5a6238b5b752267e7959",
+    "tcb_resolution.json": "db14cf1b6ec9842b99b80d00eef42328c53f1e31072aae06dd102d8f98a062cb",
+    "verdicts.json": "df26d014dd8389b3006fe3d9a721beeb09556a5dd36722053b8fa80ee89b7c9c"
+  },
+  "module_version": 1,
+  "schema": "chutes.tdx-policy-vectors"
+}

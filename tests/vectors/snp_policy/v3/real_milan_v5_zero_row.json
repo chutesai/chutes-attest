@@ -1,0 +1,99 @@
+{
+  "baseline": {
+    "basis": {
+      "*": "zero row: only the manifest (min_tcb, platform_baseline) sets a Milan floor"
+    },
+    "min_tcb": {
+      "bootloader": 0,
+      "microcode": 0,
+      "snp": 0,
+      "tee": 0
+    },
+    "platform_info_forbidden_bits": 0,
+    "platform_info_required_bits": 0,
+    "processor_model": "Milan",
+    "required_mitigation_bits": 0
+  },
+  "description": "Captured GCP Milan v5 report under the Milan zero row",
+  "expected_checks": [
+    {
+      "name": "report_version",
+      "passed": true
+    },
+    {
+      "name": "tcb_layout",
+      "passed": true
+    },
+    {
+      "name": "measurement",
+      "passed": true
+    },
+    {
+      "name": "not_debug",
+      "passed": true
+    },
+    {
+      "name": "policy",
+      "passed": true
+    },
+    {
+      "name": "vmpl",
+      "passed": true
+    },
+    {
+      "name": "processor_model",
+      "passed": true
+    },
+    {
+      "name": "signing_key",
+      "passed": true
+    },
+    {
+      "name": "baseline_available",
+      "passed": true
+    },
+    {
+      "name": "reported_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "committed_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "current_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "launch_tcb_floor",
+      "passed": true
+    },
+    {
+      "name": "mitigation_vectors",
+      "passed": true
+    },
+    {
+      "name": "platform_info",
+      "passed": true
+    }
+  ],
+  "expected_chip_id": null,
+  "matched_model": "Milan",
+  "name": "real_milan_v5_zero_row",
+  "pin": {
+    "expected_vmpl": 0,
+    "id_key_digest": null,
+    "measurement": "E1BCDADEF92887CB4512C079C485CF009100CF86D2276A27DA2B1E9D150DD11B0B5CC6D4B40BBC9FF0575B63F679DC23",
+    "min_tcb": {
+      "bootloader": 4,
+      "microcode": 222,
+      "snp": 29,
+      "tee": 0
+    },
+    "policy": 196608,
+    "processor_model": "Milan"
+  },
+  "signed_data_hex": "05000000000000000000030000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000400000000001dde2500000000000000000000000000000099fda73c80fbebc19935b5730ef4d4a162ef2700df3e177a1cf69de9bb24f65e0000000000000000000000000000000000000000000000000000000000000000e1bcdadef92887cb4512c079c485cf009100cf86d2276a27da2b1e9d150dd11b0b5cc6d4b40bbc9ff0575b63f679dc230000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000c97c9dd094d99bbfb9f3d70b420dafb2cc50686eb47c8d5c7a6d046a2834bbbcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff0400000000001dde190101000000000000000000000000000000000000000000118ce5d115f6cfbecf20a76e71aee4e1c9a0beae4fd6a5789726475238b01513dede680c608006a5c51a6c686441a7a04b7ae14d960ba8e606566dd8fe72719f0400000000001dde013a0100013a01000400000000001dde0b000000000000000b000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "source": "real",
+  "vcek_product_name": "Milan-B0"
+}

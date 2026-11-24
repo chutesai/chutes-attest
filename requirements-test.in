@@ -1,0 +1,10 @@
+# The runtime dependencies of pyproject.toml, the build backend and the test runner.
+dcap-qvl==0.5.3
+cryptography>=46.0.5
+httpx>=0.28.1,<0.29
+pydantic>=2.9,<3
+typer>=0.15.0
+rich>13.0.0
+poetry-core
+pytest
+pytest-asyncio

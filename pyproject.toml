@@ -1,0 +1,29 @@
+[tool.poetry]
+name = "chutes-attest"
+version = "0.8.5"
+description = "Verify a Chutes confidential instance (Intel TDX or AMD SEV-SNP) yourself, without trusting its host or the Chutes validator."
+authors = ["Chutes <support@chutes.ai>"]
+license = "LicenseRef-PolyForm-Shield-1.0.0"
+readme = "README.md"
+packages = [{include = "chutes_attest"}]
+
+[tool.poetry.dependencies]
+# CPython 3.10 to 3.12; CI and the test lock use 3.12.
+python = ">=3.10,<3.13"
+# Exactly 0.5.3: the module-identity TCB fallback (chutes_attest/tdx_policy.py) is valid only for
+# that release, and chutes_attest/tdx_verify.py refuses any other installed version.
+dcap-qvl = "0.5.3"
+cryptography = ">=46.0.5"
+httpx = "^0.28.1"
+pydantic = ">=2.9,<3"
+# >=0.15 so a fresh install resolves a typer compatible with click >=8.2 (click 8.2 changed
+# Parameter.make_metavar(); typer 0.14 breaks on it).
+typer = ">=0.15.0"
+rich = ">13.0.0"
+
+[tool.poetry.scripts]
+chutes-attest = "chutes_attest.cli:main"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"
