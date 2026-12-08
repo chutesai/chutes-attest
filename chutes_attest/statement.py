@@ -24,6 +24,12 @@ that does not use them carries none of their keys:
   the placement at activation. ``mode`` is ``"isolated"``, ``callers_sha256`` is
   ``endpoint_callers_sha256`` of the signed caller set and ``enforced`` names the restrictions the
   agent enforces (``ENDPOINT_ISOLATION_ENFORCED``, sorted).
+
+The statement's ``runtime_events`` is absent (never ``null``) on an image without runtime events.
+On an image with them (``chutes-runtime-events/v1``) it is the guest's runtime event log as served
+at the quote: the events the agent and chutes-provision extended into the runtime register this
+boot (``runtime_events.py`` checks and replays it). The statement signature and the report's
+REPORT_DATA cover it.
 """
 
 from __future__ import annotations
@@ -275,6 +281,24 @@ class Posture(Wire):
     statement_key_exported_to_workload: bool
 
 
+_REGISTER_HEX = r"^[0-9a-f]{64}([0-9a-f]{32})?$"
+
+
+class RuntimeEventWire(Wire):
+    label: str = Field(min_length=1, max_length=128)
+    digest: str = Field(pattern=_REGISTER_HEX)
+    body_b64: str = Field(min_length=1, max_length=8192)
+
+
+class RuntimeEventLogWire(Wire):
+    schema_: Literal["chutes-runtime-events/v1/event-log"] = Field(alias="schema")
+    # Aliased: ``register`` would shadow ``BaseModel.register`` (ABCMeta).
+    register_: Literal["rtmr3", "pcr15", "report-data"] = Field(alias="register")
+    algorithm: Literal["sha384", "sha256"]
+    baseline: str | None = Field(..., pattern=_REGISTER_HEX)
+    events: list[RuntimeEventWire] = Field(max_length=512)
+
+
 class Binding(Wire):
     report_data_nonce: str = Field(pattern=HEX)
     report_data_protocol: Literal["runtime-statement"]
@@ -293,6 +317,22 @@ class RuntimeStatementV1(Wire):
     gpu: Gpu | None
     posture: Posture
     binding: Binding
+    # The runtime event log at the quote (absent, never null, on an image without one).
+    runtime_events: RuntimeEventLogWire | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _runtime_events_absent_never_null(cls, data):
+        if isinstance(data, dict) and data.get("runtime_events", 0) is None:
+            raise ValueError("runtime_events: absent without a runtime event log, never null")
+        return data
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_runtime_events(self, handler):
+        value = handler(self)
+        if isinstance(value, dict) and value.get("runtime_events") is None:
+            value.pop("runtime_events", None)
+        return value
 
 
 class TeeInstanceEvidenceV2(Wire):

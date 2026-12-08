@@ -61,7 +61,7 @@ Limits:
 chutes-attest is not published on PyPI. Install a release tag of this repository:
 
 ```
-git clone --branch v0.8.5 https://github.com/chutesai/chutes-attest
+git clone --branch v0.9.0 https://github.com/chutesai/chutes-attest
 pip install ./chutes-attest
 ```
 
@@ -180,6 +180,36 @@ What a receipt-mode pass proves depends on the intent:
   manifest mode. `endpoint_callers_sha256` requires the statement to state an isolated endpoint
   for exactly that caller set with every restriction; without it a stated isolation is only
   reported. Who may call an isolated endpoint is still decided by the Chutes validator.
+
+## Runtime events
+
+A manifest with a `runtime_events` block (`{"protocol": "chutes-runtime-events/v1"}`) describes an
+image whose guest records what it serves in a runtime register: the agent's start, an operator
+`guest_ops` login, each placement (account, job, image digest, code hash, isolation, the encrypted
+image's key and the volumes), each key that reached the placement (kind and volume, no key
+material) and each teardown, each recorded before the step takes effect. The register is RTMR3 on
+TDX (the manifest's `rtmr3` is then its value at boot) and the GCE vTPM's PCR15 on Google Cloud
+SEV-SNP. `chutes_attest/runtime_events.py` is the protocol.
+
+Under such a manifest a pass also means:
+
+- the guest's event log replays from the boot value to the register in the evidence (manifest mode
+  fetches `/runtime-events/event-log` after the quote and replays the prefix the quote holds;
+  receipt mode replays the log in the signed runtime statement), so no event can be left out or
+  changed;
+- no operator `guest_ops` login was granted in the guest this boot (rows `runtime_events`);
+- in receipt mode, the open placement in the log is the workload the statement names (row
+  `runtime_events_placement`).
+
+Limits:
+
+- Bare-metal SEV-SNP has no runtime register. There the log is bound only by the agent's signed
+  statement and the report's REPORT_DATA: it shows what the measured agent recorded, and nothing
+  about a guest whose root is compromised by another route.
+- A register shows what was recorded, not that nothing else ran: anything with root in the guest
+  can add events, but it cannot remove one.
+- A verifier that does not know the block ignores it: on TDX it then refuses the extended RTMR3; on
+  SEV-SNP it checks nothing of the log.
 
 ## Serving certificate
 

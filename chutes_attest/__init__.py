@@ -6,7 +6,7 @@ runs the end-to-end check; ``chutes_attest.cli`` is the ``chutes-attest`` comman
 """
 
 # Keep equal to the version in pyproject.toml.
-__version__ = "0.8.5"
+__version__ = "0.9.0"
 
 from chutes_attest.manifest import ExpectedMeasurements, MeasurementManifest
 from chutes_attest.quote import ParsedQuote, QuoteParseError, parse_quote
