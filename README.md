@@ -30,10 +30,20 @@ Limits:
   the real floor: read its `min_tcb` and `platform_baseline` before relying on a pass. AMD
   mitigation-vector bits and PLATFORM_INFO bits are required only when `snp.platform_baseline`
   names them.
-- On GCP, Google joins the trust base. For SEV-SNP the image identity comes from the GCE vTPM
-  measured boot, rooted in Google's EK/AK CA. For TDX, Google's host registry vouches that the
-  instance runs on a Google host; the registry document is unsigned, so that check trusts TLS to
-  storage.googleapis.com (see GCP).
+- On GCP, Google joins the trust base. For SEV-SNP the SNP report measures only Google's
+  firmware; the image identity comes from the GCE vTPM measured boot (the manifest's
+  `vtpm_pcrs`), rooted in Google's EK/AK CA. Which OS the guest runs therefore rests on Google's software vTPM, not on AMD
+  hardware. For TDX, Google's host VMM sets MR_OWNER, so which instance a quote comes from rests
+  on Google's VMM; the TD's measurements are checked against Intel's signature either way. Google's
+  host registry vouches that the instance runs on a Google host; the registry document is
+  unsigned, so that check trusts TLS to storage.googleapis.com (see GCP).
+- A manifest-mode pass proves the image, not which instance you reached. On GCP the instance is
+  bound: `--gcp-identity` for SEV-SNP, the identity token and Google's provenance for TDX. On bare
+  metal the evidence binds only your nonce and the TLS key, so another genuine instance of the
+  same image passes too, and `--save-cert` pins that instance. The Chutes client from
+  vms.chutes.ai binds the instance: for containers it checks the instance's signed runtime
+  statement (owner, job and placement), and for SEV-SNP owner VMs on bare metal it checks
+  HOST_DATA against your claim keys, the VM and its launch.
 - A key-mode signature (`--manifest-key`) proves that the key holder signed the manifest, not that
   the manifest was published: it is not checked against the Rekor transparency log. The trust
   catalog serves the key beside the manifest, so keep the key you first trusted and compare it on
@@ -125,8 +135,8 @@ Run `chutes-attest verify --help` for every option, including TDX advisory handl
   names the instance. chutes-attest then requires Google's provenance of it ([Verify an Intel TDX
   VM instance runs on Google
   Cloud](https://docs.cloud.google.com/confidential-computing/confidential-vm/docs/tdx-provenance)):
-  MR_OWNER must be SHA-384 of the instance's PZID, and the quote's platform must be listed in
-  Google's host registry in the instance's region. The registry document is unsigned: it is read
+  MR_OWNER, which Google's host VMM sets, must be SHA-384 of the instance's PZID, and the quote's
+  platform must be listed in Google's host registry in the instance's region. The registry document is unsigned: it is read
   from `https://storage.googleapis.com/confidential-host-registry/<ppid>` and trusted only through
   TLS (certifi's CA roots unless `SSL_CERT_FILE` or `SSL_CERT_DIR` name others). When the
   registry does not answer, the run exits 2.
