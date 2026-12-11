@@ -24,6 +24,19 @@ that does not use them carries none of their keys:
   the placement at activation. ``mode`` is ``"isolated"``, ``callers_sha256`` is
   ``endpoint_callers_sha256`` of the signed caller set and ``enforced`` names the restrictions the
   agent enforces (``ENDPOINT_ISOLATION_ENFORCED``, sorted).
+
+The statement's ``runtime_events`` is absent (never ``null``) on an image without runtime events.
+On an image with them (``chutes-runtime-events/v1``) it is the guest's runtime event log as served
+at the quote: the events the agent and chutes-provision extended into the runtime register this
+boot (``runtime_events.py`` checks and replays it). The statement signature and the report's
+REPORT_DATA cover it.
+
+The statement's ``member_volume_key`` is absent (never ``null``) unless the placement has an
+owner-held member volume open. With one it states how that volume's key arrived: the volume's
+``storage_uuid``, the ``key_check`` the owner's key matched, whether this boot formatted the volume
+(``initialized_this_boot``) and ``key_source``: ``prompt`` (typed at the SSH unlock prompt) or
+``posted`` (posted to the guest's ``/volume-key``). An owner compares the check with the key it
+holds.
 """
 
 from __future__ import annotations
@@ -275,9 +288,36 @@ class Posture(Wire):
     statement_key_exported_to_workload: bool
 
 
+_REGISTER_HEX = r"^[0-9a-f]{64}([0-9a-f]{32})?$"
+
+
+class RuntimeEventWire(Wire):
+    label: str = Field(min_length=1, max_length=128)
+    digest: str = Field(pattern=_REGISTER_HEX)
+    body_b64: str = Field(min_length=1, max_length=8192)
+
+
+class RuntimeEventLogWire(Wire):
+    schema_: Literal["chutes-runtime-events/v1/event-log"] = Field(alias="schema")
+    # Aliased: ``register`` would shadow ``BaseModel.register`` (ABCMeta).
+    register_: Literal["rtmr3", "pcr15", "report-data"] = Field(alias="register")
+    algorithm: Literal["sha384", "sha256"]
+    baseline: str | None = Field(..., pattern=_REGISTER_HEX)
+    events: list[RuntimeEventWire] = Field(max_length=512)
+
+
 class Binding(Wire):
     report_data_nonce: str = Field(pattern=HEX)
     report_data_protocol: Literal["runtime-statement"]
+
+
+class MemberVolumeKey(Wire):
+    storage_uuid: str = Field(
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    )
+    key_check: str = Field(pattern=HEX)
+    initialized_this_boot: bool
+    key_source: Literal["prompt", "posted"]
 
 
 class RuntimeStatementV1(Wire):
@@ -293,6 +333,28 @@ class RuntimeStatementV1(Wire):
     gpu: Gpu | None
     posture: Posture
     binding: Binding
+    # The runtime event log at the quote (absent, never null, on an image without one).
+    runtime_events: RuntimeEventLogWire | None = None
+    # How an owner-held member volume's key arrived (absent, never null, without one).
+    member_volume_key: MemberVolumeKey | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _runtime_events_absent_never_null(cls, data):
+        if isinstance(data, dict) and data.get("runtime_events", 0) is None:
+            raise ValueError("runtime_events: absent without a runtime event log, never null")
+        if isinstance(data, dict) and data.get("member_volume_key", 0) is None:
+            raise ValueError("member_volume_key: absent without an owner-held volume, never null")
+        return data
+
+    @model_serializer(mode="wrap")
+    def _drop_absent_runtime_events(self, handler):
+        value = handler(self)
+        if isinstance(value, dict):
+            for name in ("runtime_events", "member_volume_key"):
+                if value.get(name) is None:
+                    value.pop(name, None)
+        return value
 
 
 class TeeInstanceEvidenceV2(Wire):

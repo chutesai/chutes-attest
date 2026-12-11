@@ -10,7 +10,7 @@ from chutes_attest.tdx_policy import DCAP_QVL_AUDITED_VERSION
 
 ATTEST = Path(__file__).resolve().parents[2]
 AUDITED_DCAP_QVL = "0.5.3"
-PACKAGE_VERSION = "0.8.5"
+PACKAGE_VERSION = "0.9.0"
 # The release floors clients check, each named by the behaviour it requires.
 VERIFIER_FLOOR = "0.2.0"  # the tagged public-quote slot, dcap-qvl 0.5.3, the policy modules
 GCP_TDX_IDENTITY_FLOOR = "0.3.0"  # the GCP TDX instance identity token

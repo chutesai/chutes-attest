@@ -58,6 +58,9 @@ class RuntimeVerificationResult(VerificationResult):
     serving_tls_observed: bool = False
     # The newest verified receipt-log checkpoint (chain mode), for --save-checkpoint.
     transparency_checkpoint: dict | None = None
+    # ``runtime_events.State.summary()`` of a statement whose manifest names runtime events and
+    # whose log verified (the open placement, its key releases, earlier placements this boot).
+    runtime_events: dict | None = None
 
 
 _HEX96 = re.compile(r"[0-9A-Fa-f]{96}")
@@ -73,6 +76,15 @@ def measurement_manifest(pin, platform):
         "provider": platform.provider,
         "tee_type": platform.tee_type,
     }
+    runtime_events = source.get("runtime_events")
+    if runtime_events is not None:
+        # A receipt pin of an image with runtime events: its runtime_rtmr3 is the boot-time
+        # value the log replays over.
+        document["runtime_events"] = (
+            {"protocol": runtime_events}
+            if isinstance(runtime_events, str)
+            else runtime_events
+        )
     if platform.tee_type == "tdx":
         # Fail closed: the runtime RTMR3 is required and never replaced by the boot value (zero
         # in most pins); every value is 96 hex characters.
@@ -118,6 +130,119 @@ def _root_state(checks) -> str:
     if any(getattr(check, "skipped", False) for check in checks):
         return "partial"
     return "verified"
+
+
+def runtime_events_register(manifest) -> tuple:
+    """``(register, baseline)`` of a manifest naming runtime events: RTMR3 over the pinned
+    RTMR3 (TDX), PCR15 over zero (Google Cloud SEV-SNP), report-data with no baseline
+    (bare-metal SEV-SNP)."""
+    from chutes_attest import runtime_events as rt
+
+    tee_type = "tdx" if manifest.tee_type == "tdx" else "sev-snp"
+    register = rt.platform_register(tee_type, manifest.provider.strip().lower())
+    if register == "rtmr3":
+        return register, manifest.measurements.rtmr3.lower()
+    return register, rt.default_baseline(register)
+
+
+def _statement_placement(statement) -> dict:
+    """What the open placement must record for this statement: the workload it states."""
+    w = statement.workload
+    return {
+        "config_id": w.config_id,
+        "owner": w.owner,
+        "job_id": w.job_id,
+        "chute_id": w.chute_id,
+        "container_repository": w.container_repository,
+        "container_manifest_digest": w.container_manifest_digest,
+        "code_sha256": w.code_sha256,
+        "placement_generation": statement.generation.placement_generation,
+        "isolated_netuid": w.isolated_netuid,
+        "container_root": w.container_root is True,
+        "image_config_digest": (
+            w.image_encryption.config_digest if w.image_encryption is not None else None
+        ),
+    }
+
+
+def runtime_events_rows(statement, manifest, quoted) -> tuple:
+    """``(rows, state, replayed)`` for a manifest naming runtime events; ``([], None, None)``
+    otherwise.
+
+    ``runtime_events``: the statement's log has this platform's register and the pin's baseline,
+    every digest is H(label, body), it replays to ``quoted`` (the quoted RTMR3 or PCR15; nothing
+    on bare-metal SEV-SNP, where the statement signature and REPORT_DATA are the only binding), it
+    starts with the agent's ``agent-ready`` for the statement's agent key, and no operator
+    ``guest-ops`` login was granted this boot. ``runtime_events_placement``: the open placement is
+    the one the statement states (owner, job, chute, image digest and repository, code hash,
+    placement generation, isolation, root, encrypted-image config), and an applied image key was
+    recorded as released. ``replayed`` is the register value of the log (None when it does not
+    parse or on report-data), for the TDX ``measurements`` row.
+    """
+    if getattr(manifest, "runtime_events", None) is None:
+        return [], None, None
+    from chutes_attest import runtime_events as rt
+
+    register, baseline = runtime_events_register(manifest)
+    log = statement.runtime_events
+    if log is None:
+        return (
+            [
+                Check(
+                    "runtime_events",
+                    False,
+                    "the image records runtime events, but the statement carries no event log",
+                )
+            ],
+            None,
+            None,
+        )
+    document = log.model_dump(mode="json", by_alias=True)
+    replayed = None
+    try:
+        events = rt.parse_log(document, register=register, baseline=baseline)
+        replayed = rt.register_value(events, register, baseline)
+        rt.require_replay(events, register, baseline, quoted)
+        state = rt.evaluate(events, agent_spki_sha256=statement.keys.agent_spki_sha256)
+    except rt.RuntimeEventsRefused as exc:
+        return [Check("runtime_events", False, str(exc))], None, replayed
+    where = (
+        f"replays to the quoted {register}"
+        if register != "report-data"
+        else "bound by the signed statement and REPORT_DATA only (no runtime register on "
+        "bare-metal SEV-SNP)"
+    )
+    rows = [
+        Check(
+            "runtime_events",
+            True,
+            f"{len(events)} runtime events {where}; no operator guest login this boot; "
+            f"{state.earlier_placements} earlier placement(s) this boot",
+        )
+    ]
+    try:
+        rt.check_placement(state, _statement_placement(statement))
+        encryption = statement.workload.image_encryption
+        if encryption is not None and encryption.key_state == "applied" and not any(
+            item["kind"] == "image-key" for item in state.key_releases
+        ):
+            raise rt.RuntimeEventsRefused(
+                "placement_mismatch",
+                "the statement says the image key was applied, but no image-key release was "
+                "recorded",
+            )
+        rows.append(
+            Check(
+                "runtime_events_placement",
+                True,
+                "the placement recorded in the register before any key is the one the "
+                "statement states",
+            )
+        )
+    except rt.RuntimeEventsRefused as exc:
+        rows.append(Check("runtime_events_placement", False, str(exc)))
+        return rows, None, replayed
+    return rows, state, replayed
 
 
 async def hardware_checks(
@@ -212,13 +337,24 @@ async def hardware_checks(
             )
         )
         expected = manifest.measurements.as_upper()
+        events_rows, _state, replayed = runtime_events_rows(
+            bundle.statement, manifest, parsed.rtmrs["rtmr3"]
+        )
+        # With runtime events the pinned RTMR3 is the boot value: the expected RTMR3 is that value
+        # extended by the statement's log (``runtime_events`` checks the log itself).
+        pinned = (
+            manifest.measurements
+            if replayed is None
+            else manifest.measurements.model_copy(update={"rtmr3": replayed.upper()})
+        )
         checks.append(
             Check(
                 "measurements",
                 # RTMR0: the manifest's or one of its exact GCP ACPI-variant values.
-                manifest.measurements.matches(measured),
+                pinned.matches(measured),
             )
         )
+        checks.extend(events_rows)
         checks.append(td_identity_check(parsed, manifest.measurements))
         if bundle.provider == "bare-metal":
             from chutes_attest.rtmr_replay import verify_replay
@@ -286,6 +422,7 @@ async def hardware_checks(
     checks.append(
         Check("statement_binding", parsed.nonce == nonce and parsed.cert_hash == spki)
     )
+    vtpm_pcrs = None
     if bundle.provider == "gcp":
         roots["google"] = "failed"
         if (
@@ -309,6 +446,7 @@ async def hardware_checks(
                 **(gcp_identity or {}),
             )
             roots["google"] = "verified" if result.is_valid else "failed"
+            vtpm_pcrs = result.pcrs if result.is_valid else None
             checks.append(
                 Check("provider_root", result.is_valid, "; ".join(result.errors))
             )
@@ -340,7 +478,32 @@ async def hardware_checks(
                     "this evidence does not independently prove Google image/instance identity",
                 )
             )
+    if bundle.tee_type != "tdx":
+        # Google Cloud: the log replays to the Google-signed vTPM's PCR15 over zero; bare metal:
+        # no register (report-data).
+        events_rows, _state, _replayed = runtime_events_rows(
+            bundle.statement, manifest, (vtpm_pcrs or {}).get("15")
+        )
+        checks.extend(events_rows)
     return checks, roots, parsed
+
+
+def runtime_events_summary(statement, manifest) -> dict | None:
+    """The verified log's ``State.summary()`` (rows decide; this only reports), or None."""
+    if getattr(manifest, "runtime_events", None) is None or statement.runtime_events is None:
+        return None
+    from chutes_attest import runtime_events as rt
+
+    register, baseline = runtime_events_register(manifest)
+    try:
+        events = rt.parse_log(
+            statement.runtime_events.model_dump(mode="json", by_alias=True),
+            register=register,
+            baseline=baseline,
+        )
+        return rt.evaluate(events, agent_spki_sha256=statement.keys.agent_spki_sha256).summary()
+    except rt.RuntimeEventsRefused:
+        return None
 
 
 async def _gcp_tdx_provider_root(raw, identity, now, *, failed=()):
@@ -975,6 +1138,7 @@ async def verify_runtime_bundle(
             else None
         )
         result.placement_identity = placement_identity(verified_bundle)
+        result.runtime_events = runtime_events_summary(s, manifest)
         result.tee_type = verified_bundle.tee_type
         if verified_bundle.tee_type == "tdx":
             result.quote = parsed

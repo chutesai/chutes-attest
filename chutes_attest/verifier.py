@@ -26,7 +26,12 @@ Flow (verify_instance):
      attributes and not debug (tdx_verify).
   4. REPORTDATA == sha256(public-quote tag || nonce) || sha256(pinned cert pubkey)
      (freshness and channel binding). A quote carrying the raw nonce is refused.
-  5. MRTD/RTMR0-3 equal the manifest (the expected image).
+  5. MRTD/RTMR0-3 equal the manifest (the expected image). Under a manifest naming runtime events
+     (``runtime_events``) the pinned RTMR3 is the boot value: GET /runtime-events/event-log over
+     the pinned channel after the quote, and RTMR3 must equal that value extended by a prefix of
+     the log (the log may hold later events); the prefix must keep the log's rules (row
+     ``runtime_events``: no operator guest login this boot). Google Cloud SEV-SNP does the same
+     with the vTPM's PCR15 over zero.
   6. The dcap-verified measurements equal the locally parsed ones (consistency).
 
 Every check must pass for ``VerificationResult.passed``. On success the pinned certificate PEM is
@@ -102,6 +107,9 @@ class VerificationResult:
     # ``gcp_identity`` row passed: MR_OWNER is the named instance's PZID and its host is a
     # registered Google host in that zone's region.
     gcp_tdx_provenance: Optional[dict] = None
+    # ``runtime_events.State.summary()`` of the verified log prefix, under a manifest naming
+    # runtime events (``runtime_events`` row passed).
+    runtime_events: Optional[dict] = None
 
     def check(self, name: str) -> Optional[Check]:
         return next((c for c in self.checks if c.name == name), None)
@@ -341,6 +349,100 @@ async def _fetch_evidence_json(
             f"unexpected /{path} response type {type(body).__name__}; expected JSON object"
         )
     return body
+
+
+RUNTIME_EVENTS_PATH = "runtime-events/event-log"
+# A log fetched in the instant between an extension and its log write holds one event less than the
+# register; fetch again after a short wait.
+RUNTIME_EVENTS_ATTEMPTS = 3
+RUNTIME_EVENTS_RETRY_SECONDS = 0.5
+
+
+async def _fetch_runtime_events(host, port, cert_pem, timeout) -> dict:
+    """The guest's runtime event log over the pinned channel (at most ``MAX_LOG_BYTES``)."""
+    from chutes_attest.runtime_events import MAX_LOG_BYTES
+
+    url = f"https://{host}:{port}/{RUNTIME_EVENTS_PATH}"
+    async with httpx.AsyncClient(
+        verify=pinned_ssl_context(cert_pem),
+        timeout=timeout,
+        trust_env=False,
+        follow_redirects=False,
+    ) as client:
+        async with client.stream("GET", url) as resp:
+            resp.raise_for_status()
+            raw = bytearray()
+            async for chunk in resp.aiter_bytes():
+                raw.extend(chunk)
+                if len(raw) > MAX_LOG_BYTES:
+                    raise RuntimeError("the runtime event log exceeds its size limit")
+    body = json.loads(raw)
+    if not isinstance(body, dict):
+        raise RuntimeError("the runtime event log is not a JSON object")
+    return body
+
+
+async def _direct_runtime_events(
+    host, port, cert_pem, timeout, manifest, quoted, agent_spki_sha256, *, fetch=None
+):
+    """``(row, replayed, summary)``: the ``runtime_events`` row of a direct quote, the register
+    value of the verified log prefix (None when none replays to ``quoted``) and its summary."""
+    import asyncio
+
+    from chutes_attest import runtime_events as rt
+    from chutes_attest.runtime_verifier import runtime_events_register
+
+    register, baseline = runtime_events_register(manifest)
+    fetch = fetch or _fetch_runtime_events
+    events = None
+    for attempt in range(RUNTIME_EVENTS_ATTEMPTS):
+        if attempt:
+            await asyncio.sleep(RUNTIME_EVENTS_RETRY_SECONDS)
+        try:
+            document = await fetch(host, port, cert_pem, timeout)
+            parsed = rt.parse_log(document, register=register, baseline=baseline)
+        except rt.RuntimeEventsRefused as exc:
+            return Check("runtime_events", False, str(exc)), None, None
+        except Exception as exc:  # noqa: BLE001 - no log: the row fails
+            return (
+                Check(
+                    "runtime_events",
+                    False,
+                    f"could not fetch the runtime event log: {type(exc).__name__}",
+                ),
+                None,
+                None,
+            )
+        count = rt.matching_prefix(parsed, register, baseline, quoted)
+        if count is not None:
+            events = parsed[:count]
+            break
+    if events is None:
+        return (
+            Check(
+                "runtime_events",
+                False,
+                f"event_log_mismatch: no prefix of the runtime event log replays to the quoted "
+                f"{register}",
+            ),
+            None,
+            None,
+        )
+    replayed = rt.register_value(events, register, baseline)
+    try:
+        state = rt.evaluate(events, agent_spki_sha256=agent_spki_sha256)
+    except rt.RuntimeEventsRefused as exc:
+        return Check("runtime_events", False, str(exc)), replayed, None
+    return (
+        Check(
+            "runtime_events",
+            True,
+            f"{len(events)} runtime events replay to the quoted {register}; no operator guest "
+            f"login this boot; {state.earlier_placements} earlier placement(s) this boot",
+        ),
+        replayed,
+        state.summary(),
+    )
 
 
 async def _fetch_quote_b64(
@@ -743,6 +845,21 @@ async def verify_instance(
     # 5. Image identity (MRTD/RTMR0-3 against the manifest).
     if manifest is not None and manifest.measurements is not None:
         expected = manifest.measurements.as_upper()
+        events_row = None
+        if manifest.runtime_events is not None:
+            # The pinned RTMR3 is the boot value; the quoted one is that value extended by a
+            # prefix of the guest's runtime event log.
+            events_row, replayed, result.runtime_events = await _direct_runtime_events(
+                host,
+                port,
+                cert_pem,
+                timeout,
+                manifest,
+                parsed_meas["rtmr3"],
+                pinned_pubkey_sha256,
+            )
+            if replayed is not None:
+                expected["rtmr3"] = replayed.upper()
         for field_name in ("mrtd", "rtmr0", "rtmr1", "rtmr2", "rtmr3"):
             actual = parsed_meas[field_name]
             variant = None
@@ -767,6 +884,8 @@ async def verify_instance(
                     ),
                 )
             )
+        if events_row is not None:
+            checks.append(events_row)
         # TD identity: pinned keys equal, MR* zero by default; under a GCP TDX manifest naming
         # identity key ids, the GCP TDX rule.
         if identity_key_ids is not None:
@@ -1031,6 +1150,7 @@ async def _verify_gcp_vtpm(
     checks,
     timeout,
     identity=None,
+    runtime_events_out=None,
 ) -> Optional[dict]:
     """Fetch and verify the GCE vTPM quote (GCP SNP image identity) and compare it with the
     manifest's PCRs.
@@ -1106,6 +1226,20 @@ async def _verify_gcp_vtpm(
         )
     if not res.is_valid:
         return None
+    if manifest.runtime_events is not None:
+        # The guest's runtime event log replays to PCR15 over zero.
+        row, _replayed, summary = await _direct_runtime_events(
+            host,
+            port,
+            cert_pem,
+            timeout,
+            manifest,
+            res.pcrs.get("15"),
+            pinned_pubkey_sha256,
+        )
+        checks.append(row)
+        if runtime_events_out is not None:
+            runtime_events_out.append(summary)
     for idx, expected in manifest.snp.vtpm_pcrs.items():
         actual = res.pcrs.get(str(int(idx)))
         ok = actual is not None and actual.upper() == expected.upper()
@@ -1367,6 +1501,7 @@ async def _verify_snp_instance(
     # quote over the same pinned channel, bound to the pinned TLS key, and require its PCRs to
     # match the manifest.
     if manifest is not None and manifest.snp is not None and manifest.snp.vtpm_pcrs:
+        summaries: list = []
         result.gcp_instance_identity = await _verify_gcp_vtpm(
             host,
             port,
@@ -1377,6 +1512,20 @@ async def _verify_snp_instance(
             checks,
             timeout,
             identity=gcp_identity,
+            runtime_events_out=summaries,
+        )
+        result.runtime_events = summaries[0] if summaries else None
+    elif manifest is not None and manifest.runtime_events is not None:
+        # Bare-metal SEV-SNP has no runtime register: a public report binds no log. The runtime
+        # statement carries it, signed and in the statement report's REPORT_DATA.
+        checks.append(
+            Check(
+                "runtime_events",
+                True,
+                "bare-metal SEV-SNP has no runtime register: this report binds no event log; "
+                "the runtime statement carries it",
+                skipped=True,
+            )
         )
     if snp_res is None:
         checks.append(
