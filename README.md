@@ -211,6 +211,15 @@ Limits:
 - A verifier that does not know the block ignores it: on TDX it then refuses the extended RTMR3; on
   SEV-SNP it checks nothing of the log.
 
+## Owner-held volume keys
+
+A runtime statement may carry `member_volume_key` when the placement has an owner-held volume open:
+the volume's `storage_uuid`, the `key_check` of the key that opened it, whether this boot formatted
+the volume (`initialized_this_boot`) and how the key arrived (`key_source`: `prompt` or `posted`).
+chutes-attest checks its exact shape as part of the signed statement. Comparing `key_check` with the
+key the owner holds is the owner's client's step: a volume opened with another key is not the
+owner's.
+
 ## Serving certificate
 
 In receipt mode the workload's data plane is a separate TLS endpoint, whose certificate the
