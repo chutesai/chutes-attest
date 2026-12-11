@@ -113,10 +113,12 @@ SKIPPED.
 | 2 | verification could not complete (bad input, stale or unreachable collateral, no answer from a required service) |
 
 `attested.pem` is the certificate whose key the evidence binds. Pin it for anything you send next,
-for example the first push of an SSH key:
+for example the first push of an SSH key. The certificate names the guest as `attestation-service`
+(and its local addresses), not the public address you reach it at, so connect by that name:
 
 ```
-curl --cacert attested.pem https://<instance-address>:<port>/...
+curl --cacert attested.pem --resolve attestation-service:<port>:<instance-address> \
+  https://attestation-service:<port>/...
 ```
 
 Run `chutes-attest verify --help` for every option, including TDX advisory handling
