@@ -289,6 +289,21 @@ class GcpTdxIdentity(BaseModel):
         return list(validate_identity_key_ids(value))
 
 
+class RuntimeEventsPolicy(BaseModel):
+    """The image records ``chutes-runtime-events/v1`` (``chutes_attest.runtime_events``).
+
+    The pinned RTMR3 (TDX) is then the register's boot-time value: the quoted RTMR3 must equal it
+    extended by the guest's runtime event log, never the pin alone once anything ran. On Google
+    Cloud SEV-SNP the log replays to the vTPM's PCR15 over zero; on bare-metal SEV-SNP (no runtime
+    register) the log is bound only by the agent's signed statement and the report's REPORT_DATA.
+    A verifier that does not know the block ignores it, so on TDX it refuses the extended RTMR3
+    and on SEV-SNP it checks nothing of the log.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    protocol: Literal["chutes-runtime-events/v1"]
+
+
 class MeasurementManifest(BaseModel):
     schema_version: int = 1
     # Image identity these measurements belong to.
@@ -306,6 +321,8 @@ class MeasurementManifest(BaseModel):
     gpu: Optional[ExpectedGpuManifest] = None
     # GCP TDX only: the anchored launch key ids of the instance identity token.
     gcp_tdx: Optional[GcpTdxIdentity] = None
+    # The image extends a runtime event log into its runtime register (``RuntimeEventsPolicy``).
+    runtime_events: Optional[RuntimeEventsPolicy] = None
 
     @model_validator(mode="after")
     def _require_measurements_for_type(self) -> "MeasurementManifest":

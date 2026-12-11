@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "chutes-attest"
-version = "0.8.5"
+version = "0.9.0"
 description = "Verify a Chutes confidential instance (Intel TDX or AMD SEV-SNP) yourself, without trusting its host or the Chutes validator."
 authors = ["Chutes <support@chutes.ai>"]
 license = "LicenseRef-PolyForm-Shield-1.0.0"
