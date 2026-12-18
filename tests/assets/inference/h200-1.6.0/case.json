@@ -1,0 +1,18 @@
+{
+ "chute_id": "b048fe26-0352-5c46-acf7-335e527e7f3d",
+ "instance_id": "f8a779e6-4109-4c41-b4ea-594c257870a3",
+ "nonce": "d5008e968d520bf0574f8b38193cb88608ad0420f1b8589f6c1e59b6b35cfcbe",
+ "evidence_at": "2026-12-18T23:23:54Z",
+ "collateral_fetched_at": "2026-12-18T23:27:10Z",
+ "nras_answered_at": "2026-12-18T23:27:11Z",
+ "verified_at": "2026-12-18T23:27:14Z",
+ "nras_request_sha256": "ba31028aef5e4770e4418d1296e3a73749f7e5397864446d9885344fb0284b81",
+ "listing": false,
+ "gpu_challenge": "08921317f28bd13e896bbf32542d8cfbd0b17c1f5adff96a40967cd7cd52df91",
+ "measurement": {
+  "version": "1.6.0",
+  "name": "8xh200 [10.2.1, numa-124c-1128g-nvsw-node1]"
+ },
+ "config_id": "f77d6bf4-83e3-4f7a-b81c-0e932ff479b3",
+ "version": "466479b1-b81a-5d07-bd09-9970a569bfc0"
+}

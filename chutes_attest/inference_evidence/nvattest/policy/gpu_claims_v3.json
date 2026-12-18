@@ -1,0 +1,159 @@
+{
+  "schema": "chutes.nvattest-appraisal-policy",
+  "version": 3,
+  "claims_version": "3.0",
+  "overall_required": {
+    "x-nvidia-overall-att-result": true
+  },
+  "require_eat_nonce": true,
+  "require_iss_consistency": true,
+  "expected_issuer": null,
+  "device_required": {
+    "measres": "success",
+    "x-nvidia-gpu-arch-check": true,
+    "x-nvidia-gpu-attestation-report-parsed": true,
+    "x-nvidia-gpu-attestation-report-nonce-match": true,
+    "x-nvidia-gpu-attestation-report-signature-verified": true,
+    "x-nvidia-gpu-attestation-report-cert-chain": {
+      "x-nvidia-cert-status": "valid",
+      "x-nvidia-cert-ocsp-status": "good"
+    },
+    "x-nvidia-gpu-attestation-report-cert-chain-fwid-match": true,
+    "x-nvidia-gpu-driver-rim-fetched": true,
+    "x-nvidia-gpu-driver-rim-schema-validated": true,
+    "x-nvidia-gpu-driver-rim-signature-verified": true,
+    "x-nvidia-gpu-driver-rim-version-match": true,
+    "x-nvidia-gpu-driver-rim-cert-chain": {
+      "x-nvidia-cert-status": "valid",
+      "x-nvidia-cert-ocsp-status": "good"
+    },
+    "x-nvidia-gpu-driver-rim-measurements-available": true,
+    "x-nvidia-gpu-vbios-rim-fetched": true,
+    "x-nvidia-gpu-vbios-rim-schema-validated": true,
+    "x-nvidia-gpu-vbios-rim-signature-verified": true,
+    "x-nvidia-gpu-vbios-rim-version-match": true,
+    "x-nvidia-gpu-vbios-rim-cert-chain": {
+      "x-nvidia-cert-status": "valid",
+      "x-nvidia-cert-ocsp-status": "good"
+    },
+    "x-nvidia-gpu-vbios-rim-measurements-available": true,
+    "x-nvidia-gpu-vbios-index-no-conflict": true,
+    "secboot": true,
+    "dbgstat": "disabled"
+  },
+  "device_required_present": [
+    "x-nvidia-gpu-driver-version",
+    "x-nvidia-gpu-vbios-version"
+  ],
+  "device_recorded": [
+    "hwmodel",
+    "ueid",
+    "oemid",
+    "x-nvidia-gpu-attestation-report-cert-chain",
+    "x-nvidia-gpu-driver-rim-cert-chain",
+    "x-nvidia-gpu-vbios-rim-cert-chain"
+  ],
+  "refuse_warnings": true,
+  "device_bindings": {
+    "hwmodel_matches_identity_cn": "record",
+    "ueid_matches_leaf_serial": "record"
+  },
+  "signer": {
+    "jwks_origin": "https://nras.attestation.nvidia.com",
+    "kids": [],
+    "x5c_anchor_sha256s": [
+      "2df8907cf4d6c277b855d407ec178a649930a8e73f7294e8fce66e6ee27c5175",
+      "38e3daf3cdbd5243bb15dd7993edcdd83a7238cb6745b980f8f3bf0a31a0d343"
+    ]
+  },
+  "switch_required": {
+    "measres": "success",
+    "x-nvidia-switch-arch-check": true,
+    "x-nvidia-switch-bios-rim-measurements-available": true,
+    "x-nvidia-switch-attestation-report-signature-verified": true,
+    "x-nvidia-switch-attestation-report-parsed": true,
+    "x-nvidia-switch-attestation-report-nonce-match": true,
+    "x-nvidia-switch-attestation-report-cert-chain": {
+      "x-nvidia-cert-status": "valid",
+      "x-nvidia-cert-ocsp-status": "good"
+    },
+    "x-nvidia-switch-attestation-report-cert-chain-fwid-match": true,
+    "x-nvidia-switch-bios-rim-schema-validated": true,
+    "x-nvidia-switch-bios-rim-signature-verified": true,
+    "x-nvidia-switch-bios-rim-cert-chain": {
+      "x-nvidia-cert-status": "valid",
+      "x-nvidia-cert-ocsp-status": "good"
+    },
+    "x-nvidia-switch-bios-rim-version-match": true,
+    "x-nvidia-switch-bios-rim-fetched": true,
+    "secboot": true,
+    "dbgstat": "disabled"
+  },
+  "switch_required_present": [
+    "x-nvidia-switch-bios-version"
+  ],
+  "switch_recorded": [
+    "hwmodel",
+    "ueid",
+    "oemid",
+    "x-nvidia-switch-attestation-report-cert-chain",
+    "x-nvidia-switch-bios-rim-cert-chain"
+  ],
+  "switch_bindings": {
+    "hwmodel_matches_identity_cn": "record",
+    "ueid_matches_leaf_serial": "record"
+  },
+  "modes": {
+    "none": {
+      "refuse_feature_flags": ["MPT", "PPCIE"],
+      "refuse_protected_pcie_status": ["aa"],
+      "switch_evidence": "forbidden",
+      "unless_pcie_only": {
+        "min_opaque_data_version": 1,
+        "feature_flag": "SPT"
+      },
+      "pcie_only_chips": [
+        {"architecture": "BLACKWELL", "chip_info": "GB202"}
+      ]
+    },
+    "protected-pcie": {
+      "architecture": "HOPPER",
+      "min_opaque_data_version": 1,
+      "feature_flag": "PPCIE",
+      "protected_pcie_status": "aa",
+      "switch_evidence": "required",
+      "switch_protected_pcie_status": "aa",
+      "switch_lock_status": "aa"
+    },
+    "nvle": {
+      "architecture": "BLACKWELL",
+      "min_opaque_data_version": 1,
+      "feature_flag": "MPT",
+      "refuse_protected_pcie_status": ["aa"],
+      "switch_evidence": "forbidden"
+    },
+    "ppcie-per-gpu": {
+      "architecture": "HOPPER",
+      "min_opaque_data_version": 1,
+      "feature_flag": "PPCIE",
+      "protected_pcie_status": "aa",
+      "switch_evidence": "forbidden",
+      "gpu_count": "expected",
+      "distinct_device_certificates": true
+    }
+  },
+  "from_evidence": {
+    "refuse_feature_flags": ["PPCIE"],
+    "refuse_protected_pcie_status": ["aa"],
+    "select": {
+      "MPT": "nvle",
+      "SPT": "none",
+      "absent": "none"
+    },
+    "refuse_mixed": true
+  },
+  "topology": {
+    "bijection": true,
+    "exclude_zero_pdis": true
+  }
+}

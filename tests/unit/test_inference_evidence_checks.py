@@ -1,0 +1,609 @@
+"""The inference-evidence checks on real production evidence (``tests/assets/inference``): each
+recorded case passes as recorded, and each one-field change is refused by the check that owns it.
+
+Every test runs with the network denied. Intel DCAP (I3) runs over the recorded collateral at the
+evidence instant, and NVIDIA's answer (I7) is appraised with the packaged policy and the recorded
+key set at the recorded time: nothing is stubbed except, for the two cases recorded without a
+listing, the key binding ``n`` (``inference_vectors.patch_key_binding``).
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import socket
+
+import pytest
+
+from chutes_attest.inference_evidence import checks, chute_evidence, report_data
+from chutes_attest.inference_evidence.common import InferenceEvidenceError, key_binding
+from tests.unit import inference_vectors as vec
+
+
+def _deny(*args, **kwargs):
+    raise AssertionError("inference-evidence verification touched the network")
+
+
+@pytest.fixture(autouse=True)
+def _no_network(monkeypatch):
+    monkeypatch.setattr(socket.socket, "connect", _deny)
+    monkeypatch.setattr(socket.socket, "connect_ex", _deny)
+    monkeypatch.setattr(socket, "create_connection", _deny)
+    monkeypatch.setattr(socket, "getaddrinfo", _deny)
+
+
+@pytest.fixture(params=vec.CASES)
+def case(request, monkeypatch):
+    loaded = vec.load(request.param)
+    vec.patch_key_binding(monkeypatch, loaded)
+    return loaded
+
+
+@pytest.fixture
+def bound(monkeypatch):
+    loaded = vec.load("h200-1.6.0")
+    vec.patch_key_binding(monkeypatch, loaded)
+    return loaded
+
+
+@pytest.fixture
+def unbound():
+    return vec.load("h200-1.5.0")
+
+
+ALL_PASS = {id: checks.PASS for id in checks.CHECKS}
+
+
+# ----------------------------------------------------------------------------- as recorded
+
+
+def test_each_recorded_case_passes(case):
+    verdict = vec.verify(case)
+    expected = dict(ALL_PASS)
+    if report_data.layout(case.meta["measurement"]["version"]) == report_data.UNBOUND:
+        expected["P8"] = checks.NOT_APPLICABLE
+    assert vec.results(verdict) == expected, verdict.detail
+    assert verdict.verdict == "pass" and verdict.code == "ok" and verdict.admitted
+    assert verdict.measurement["version"] == case.meta["measurement"]["version"]
+    assert verdict.measurement["name"] == case.meta["measurement"]["name"]
+    assert verdict.tcb_status == "UpToDate"
+
+
+def test_the_per_instance_answer_passes_as_the_chute_entry_does(case):
+    entry = case.entry()
+    entry.pop("instance_id")
+    verdict = vec.verify(case, entry=entry, as_bytes=True)
+    assert verdict.verdict == "pass", verdict.detail
+
+
+def test_the_unbound_case_computes_the_key_binding_from_the_listed_key(unbound):
+    """The 1.5.0 case was recorded with its listing: REPORTDATA[0:32] is sha256(nonce + key)."""
+    quote = base64.b64decode(unbound.entry()["quote"])
+    assert quote[vec.REPORT_DATA : vec.REPORT_DATA + 32] == key_binding(unbound.nonce, unbound.key)
+    verdict = vec.verify(unbound)
+    assert verdict.layout == report_data.UNBOUND
+    assert verdict.workload is None
+    assert verdict.gpu_mode == "ppcie-per-gpu"
+
+
+def test_the_bound_case_binds_the_workload_and_both_evidence_texts(bound):
+    entry = bound.entry()
+    quote = base64.b64decode(entry["quote"])
+    workload = (
+        chute_evidence.parse_chute_evidence(
+            json.dumps({"evidence": [entry]}).encode(), bound.chute_id
+        )
+        .entries[0]
+        .workload
+    )
+    expected = report_data.bound_value(
+        bound.n, workload, entry["gpu_evidence_raw"], entry["nvswitch_evidence_raw"]
+    )
+    assert quote[vec.REPORT_DATA : vec.REPORT_DATA + 32] == expected
+    assert quote[vec.REPORT_DATA : vec.REPORT_DATA + 32] != bound.n
+    verdict = vec.verify(bound)
+    assert verdict.layout == report_data.BOUND
+    assert verdict.workload == entry["workload"]
+    assert verdict.measurement["nvswitch_count"] == 4
+
+
+def test_the_one_gpu_pod_names_its_shared_vm(monkeypatch):
+    case = vec.load("pro6000-1.5.0-one-gpu")
+    vec.patch_key_binding(monkeypatch, case)
+    verdict = vec.verify(case)
+    assert verdict.verdict == "pass", verdict.detail
+    assert verdict.gpu_mode == "nvle" and verdict.gpu.one_gpu
+    assert "shared VM: 1 of 8 GPUs attested" in verdict.detail
+
+
+def test_the_verdict_record(bound):
+    now = bound.at + dt.timedelta(seconds=5)
+    verdict = vec.verify(bound, now=now, max_age=600)
+    record = verdict.record()
+    assert record["profile"] == checks.PROFILE == "inference-v1"
+    assert record["verified_at"] == now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert record["valid_until"] == (now + dt.timedelta(seconds=600)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert record["measurement_list"]["source"] == "live"
+    assert record["measurement_list"]["rows"] == 67
+    assert record["gpu"]["verifier"] == "nras"
+    assert record["gpu"]["policy_sha256"] == checks.appraise.__globals__["POLICY_SHA256"]
+    assert set(record["checks"]) == set(checks.CHECKS)
+    json.dumps(record)
+
+
+# ----------------------------------------------------------------- one byte, one refusal
+
+
+def _gpu_flipped(entry: dict) -> dict:
+    gpus = (
+        json.loads(entry["gpu_evidence_raw"])
+        if entry.get("gpu_evidence_raw")
+        else entry["gpu_evidence"]
+    )
+    report = bytearray(base64.b64decode(gpus[0]["evidence"]))
+    report[-1] ^= 0x01
+    gpus[0]["evidence"] = base64.b64encode(bytes(report)).decode()
+    entry["gpu_evidence"] = gpus
+    if entry.get("gpu_evidence_raw") is not None:
+        entry["gpu_evidence_raw"] = json.dumps(gpus)
+    return entry
+
+
+def _signature_flipped(entry: dict) -> dict:
+    signature = bytearray(base64.b64decode(entry["signature"]))
+    signature[10] ^= 0x01
+    entry["signature"] = base64.b64encode(bytes(signature)).decode()
+    return entry
+
+
+def _certificate_flipped(entry: dict) -> dict:
+    """One byte of the certificate's public key (REPORTDATA[32:64] binds only the key: the rest of
+    the certificate is not evidence)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    certificate = bytearray(base64.b64decode(entry["certificate"]))
+    spki = (
+        x509.load_der_x509_certificate(bytes(certificate))
+        .public_key()
+        .public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    )
+    at = bytes(certificate).index(spki) + len(spki) // 2
+    certificate[at] ^= 0x01
+    entry["certificate"] = base64.b64encode(bytes(certificate)).decode()
+    return entry
+
+
+def _workload_changed(entry: dict) -> dict:
+    entry["workload"] = dict(entry["workload"], config_id="00000000-0000-0000-0000-000000000000")
+    return entry
+
+
+MUTATIONS = {
+    # name: (change, checks that must fail)
+    "report_data_key_slot": (lambda e: vec.flip_quote(e, vec.REPORT_DATA), {"I3", "I4", "I5"}),
+    "report_data_certificate_slot": (
+        lambda e: vec.flip_quote(e, vec.REPORT_DATA + 40),
+        {"I3", "I5"},
+    ),
+    "mrtd": (lambda e: vec.flip_quote(e, vec.MRTD), {"I3", "I5", "I6"}),
+    "td_attributes_debug": (lambda e: vec.flip_quote(e, vec.TD_ATTRIBUTES), {"I3", "I5"}),
+    "signature": (_signature_flipped, {"I5"}),
+    "certificate": (_certificate_flipped, {"I5"}),
+    "gpu_evidence": (_gpu_flipped, {"I4", "I5", "I7"}),
+    "workload": (_workload_changed, {"I4", "I5", "P8"}),
+}
+
+
+@pytest.mark.parametrize("name", sorted(MUTATIONS))
+def test_a_one_field_change_is_refused_by_its_checks(bound, name):
+    change, failing = MUTATIONS[name]
+    verdict = vec.verify(bound, entry=change(bound.entry()))
+    got = {id for id, result in vec.results(verdict).items() if result == checks.FAIL}
+    assert failing <= got, (name, vec.results(verdict), verdict.detail)
+    assert verdict.verdict == "fail" and not verdict.admitted
+    assert verdict.valid_until == verdict.verified_at
+
+
+@pytest.mark.parametrize("name", ["report_data_key_slot", "mrtd", "signature", "gpu_evidence"])
+def test_a_one_field_change_is_refused_on_the_unbound_case(unbound, name):
+    change, failing = MUTATIONS[name]
+    verdict = vec.verify(unbound, entry=change(unbound.entry()))
+    got = {id for id, result in vec.results(verdict).items() if result == checks.FAIL}
+    assert (failing - {"I4"} if name == "gpu_evidence" else failing) <= got, verdict.detail
+    assert verdict.verdict == "fail"
+
+
+def test_the_debug_bit_names_its_code(bound):
+    verdict = vec.verify(bound, entry=vec.flip_quote(bound.entry(), vec.TD_ATTRIBUTES))
+    assert verdict.checks["I3"].code == "debug"
+    assert verdict.code == "debug"
+
+
+@pytest.mark.parametrize("form", ["truncated", "zeroed", "empty"])
+def test_a_truncated_or_zeroed_quote_is_refused_whole(bound, form):
+    entry = bound.entry()
+    raw = base64.b64decode(entry["quote"])
+    entry["quote"] = base64.b64encode(
+        {"truncated": raw[: len(raw) // 2], "zeroed": bytes(len(raw)), "empty": b""}[form]
+    ).decode()
+    verdict = vec.verify(bound, entry=entry, as_bytes=True)
+    assert verdict.verdict == "fail"
+    assert all(verdict.checks[id].result == checks.FAIL for id in checks.CHECKS[1:])
+    with pytest.raises(chute_evidence.ChuteEvidenceError):
+        vec.verify(bound, entry=entry)
+
+
+# --------------------------------------------------------------------- substitution and replay
+
+
+def test_another_listed_key_is_refused(case):
+    """The listing names a key the TD did not bind (the API substitutes a key)."""
+    verdict = vec.verify(case, e2e_pubkey=vec.OTHER_KEY)
+    assert verdict.checks["I4"].result == checks.FAIL
+    assert verdict.checks["I7"].result == checks.FAIL
+    assert verdict.checks["I3"].result == checks.PASS
+    assert verdict.code == "key_binding"
+
+
+def test_recorded_evidence_under_a_fresh_nonce_is_refused(case):
+    """Old evidence served for a new request: the binding and the signed body name the old one."""
+    verdict = vec.verify(case, nonce="ab" * 32)
+    assert verdict.checks["I4"].result == checks.FAIL
+    assert verdict.checks["I5"].result == checks.FAIL
+    assert verdict.verdict == "fail"
+
+
+def test_a_request_with_another_nonce_is_refused(bound):
+    verdict = vec.verify(bound, requested_nonce="cd" * 32)
+    assert verdict.checks["I2"].result == checks.FAIL
+
+
+@pytest.mark.parametrize("nonce", ["AB" * 32, "ab" * 31, "zz" * 32])
+def test_a_nonce_not_of_the_sent_form_is_refused(bound, nonce):
+    verdict = vec.verify(bound, nonce=nonce, requested_nonce=nonce)
+    assert verdict.checks["I2"].result == checks.FAIL
+
+
+def test_evidence_naming_another_instance_is_refused(bound):
+    verdict = vec.verify(bound, instance_id="00000000-0000-0000-0000-000000000000")
+    assert verdict.checks["I1"].result == checks.FAIL
+    assert verdict.code == "not_listed"
+
+
+def test_a_chute_answer_asked_for_another_chute_is_refused(bound):
+    verdict = vec.verify(bound, chute_id_asked="00000000-0000-0000-0000-000000000000")
+    assert verdict.checks["I1"].result == checks.FAIL
+
+
+@pytest.mark.parametrize("key", ["", "not base64", base64.b64encode(bytes(1183)).decode()])
+def test_a_listed_key_that_is_not_an_mlkem768_key_is_refused(bound, key):
+    verdict = vec.verify(bound, e2e_pubkey=key)
+    assert verdict.checks["I1"].result == checks.FAIL
+
+
+def test_an_instance_of_another_chute_is_refused_by_its_workload(bound):
+    """A bound instance of chute A listed under chute B: the quote names A."""
+    other = "00000000-0000-0000-0000-000000000000"
+    verdict = vec.verify(bound, chute_id=other, chute_id_asked=other)
+    assert verdict.checks["P8"].result == checks.FAIL
+    assert verdict.checks["I4"].result == checks.PASS
+    assert verdict.code == "workload"
+
+
+# --------------------------------------------------------------------------- the layouts
+
+
+@pytest.mark.parametrize(
+    "version,expected",
+    [
+        ("1.6.0", report_data.BOUND),
+        ("1.6.0-rc1", report_data.BOUND),
+        ("1.10.0", report_data.BOUND),
+        ("2.0.0", report_data.BOUND),
+        ("1.5.9", report_data.UNBOUND),
+        ("1.4.1", report_data.UNBOUND),
+        ("", report_data.UNBOUND),
+        (None, report_data.UNBOUND),
+        ("v1.6.0", report_data.UNBOUND),
+    ],
+)
+def test_the_row_version_chooses_the_layout(version, expected):
+    assert report_data.layout(version) == expected
+
+
+def _relabel(name: str, **fields):
+    def change(rows):
+        for row in rows:
+            if row["name"] == name:
+                row.update(fields)
+
+    return change
+
+
+def test_a_bound_quote_read_in_the_unbound_layout_is_refused(bound):
+    rows = vec.measurement_list(_relabel(bound.meta["measurement"]["name"], version="1.5.9"))
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.checks["I4"].result == checks.FAIL
+    assert verdict.checks["P8"].result == checks.NOT_APPLICABLE
+
+
+def test_an_unbound_quote_read_in_the_bound_layout_is_refused(unbound):
+    rows = vec.measurement_list(
+        _relabel(unbound.meta["measurement"]["name"], version="1.6.0", nvswitch_count=0)
+    )
+    verdict = vec.verify(unbound, measurements=rows)
+    assert verdict.checks["I4"].result == checks.FAIL
+    assert verdict.checks["P8"].result == checks.FAIL
+
+
+@pytest.mark.parametrize("count", [None, 0, 3, 5])
+def test_a_bound_quote_needs_the_rows_nvswitch_count(bound, count):
+    rows = vec.measurement_list(_relabel(bound.meta["measurement"]["name"], nvswitch_count=count))
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.checks["I4"].result == checks.FAIL
+
+
+def test_a_bound_quote_without_its_evidence_texts_is_refused(bound):
+    entry = bound.entry()
+    entry["nvswitch_evidence_raw"] = None
+    verdict = vec.verify(bound, entry=entry)
+    assert verdict.checks["I4"].result == checks.FAIL
+    assert verdict.checks["I5"].result == checks.FAIL
+
+
+# ------------------------------------------------------------------------- the measurements
+
+
+def test_no_measurement_list_is_unavailable(bound):
+    verdict = vec.verify(bound, measurements=None)
+    assert verdict.checks["I6"].result == checks.UNPROVEN
+    assert verdict.checks["I4"].result == checks.UNPROVEN
+    assert verdict.checks["I7"].result == checks.UNPROVEN
+    assert verdict.verdict == "unavailable" and verdict.code == "unavailable"
+
+
+def test_a_list_without_the_quotes_row_is_refused(bound):
+    name = bound.meta["measurement"]["name"]
+
+    def drop(rows):
+        rows[:] = [r for r in rows if r["name"] != name or r["version"] != "1.6.0"]
+
+    rows = vec.measurement_list(drop)
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.checks["I6"].result == checks.FAIL
+    assert verdict.code == "measurement"
+
+
+def test_a_pinned_list_is_recorded_as_its_source(bound):
+    rows = vec.measurement_list(source="file:pinned.json")
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.verdict == "pass"
+    assert verdict.record()["measurement_list"]["source"] == "file:pinned.json"
+
+
+# ------------------------------------------------------------------------------ Intel DCAP
+
+
+def test_no_collateral_is_unavailable(bound):
+    verdict = vec.verify(bound, collateral=None)
+    assert verdict.checks["I3"].result == checks.UNPROVEN
+    assert verdict.verdict == "unavailable"
+
+
+def test_stale_collateral_is_unavailable(bound):
+    verdict = vec.verify(bound, at=bound.at + dt.timedelta(days=400))
+    assert verdict.checks["I3"].result == checks.UNPROVEN
+
+
+def test_malformed_collateral_is_unavailable(bound):
+    verdict = vec.verify(bound, collateral="{}")
+    assert verdict.checks["I3"].result == checks.UNPROVEN
+
+
+def test_a_naive_evidence_instant_is_an_input_error(bound):
+    with pytest.raises(ValueError):
+        vec.verify(bound, at=dt.datetime(2026, 12, 18))
+
+
+# --------------------------------------------------------------------------------- NVIDIA
+
+
+def test_no_nvidia_answer_is_unavailable(bound):
+    verdict = vec.verify(bound, gpu=None)
+    assert verdict.checks["I7"].result == checks.UNPROVEN
+    assert verdict.verdict == "unavailable"
+
+
+@pytest.mark.parametrize(
+    "changes", [{"status": 503}, {"status": None, "error": "timeout"}, {"keys": None}]
+)
+def test_an_nvidia_answer_without_a_verdict_is_unavailable(bound, changes):
+    verdict = vec.verify(bound, gpu=vec.gpu_answer(bound, **changes))
+    assert verdict.checks["I7"].result == checks.UNPROVEN
+
+
+def test_an_nvidia_answer_read_after_its_tokens_expired_is_refused(bound):
+    late = vec.gpu_answer(bound).answered_at + 2 * 3600
+    verdict = vec.verify(bound, gpu=vec.gpu_answer(bound, answered_at=late))
+    assert verdict.checks["I7"].result == checks.FAIL
+    assert verdict.code == "gpu"
+
+
+def test_an_nvidia_answer_under_another_key_set_is_refused(bound):
+    from chutes_attest.inference_evidence import nras
+
+    other = vec.load("pro6000-1.5.0-one-gpu").jwks
+    verdict = vec.verify(bound, gpu=vec.gpu_answer(bound, keys=nras.parse_gpu_keys(other)))
+    assert verdict.checks["I7"].result == checks.FAIL
+
+
+def test_another_instances_nvidia_answer_is_refused(bound):
+    other = vec.load("pro6000-1.5.0-one-gpu")
+    verdict = vec.verify(bound, gpu=vec.gpu_answer(bound, body=other.nras_answer))
+    assert verdict.checks["I7"].result == checks.FAIL
+
+
+def test_more_gpus_than_the_row_is_refused(bound):
+    rows = vec.measurement_list(_relabel(bound.meta["measurement"]["name"], gpu_count=4))
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.checks["I7"].result == checks.FAIL
+
+
+def test_gpus_of_another_type_than_the_row_are_refused(bound):
+    rows = vec.measurement_list(_relabel(bound.meta["measurement"]["name"], expected_gpus=["b300"]))
+    verdict = vec.verify(bound, measurements=rows)
+    assert verdict.checks["I7"].result == checks.FAIL
+
+
+# ------------------------------------------------------------------------------- workload
+
+
+def test_no_listed_config_id_leaves_the_workload_unproven(bound):
+    verdict = vec.verify(bound, config_id=None)
+    assert verdict.checks["P8"].result == checks.UNPROVEN
+    assert verdict.verdict == "unavailable"
+
+
+def test_another_listed_config_id_is_refused(bound):
+    verdict = vec.verify(bound, config_id="00000000-0000-0000-0000-000000000000")
+    assert verdict.checks["P8"].result == checks.FAIL
+
+
+def test_the_image_digest_pin(bound):
+    digests = vec.image_digests()
+    assert vec.verify(bound, image_digests=digests).verdict == "pass"
+    missing = vec.verify(bound, image_digests=digests, version="no-such-version")
+    assert missing.checks["P8"].result == checks.UNPROVEN
+    unversioned = vec.verify(bound, image_digests=digests, version=None)
+    assert unversioned.checks["P8"].result == checks.UNPROVEN
+    key = (bound.chute_id, bound.meta["version"])
+    digests.digests[key] = "sha256:" + "0" * 64
+    assert vec.verify(bound, image_digests=digests).checks["P8"].result == checks.FAIL
+
+
+def test_requiring_workload_binding_refuses_an_unbound_quote(unbound):
+    verdict = vec.verify(unbound, require_workload_binding=True)
+    assert verdict.checks["P8"].result == checks.FAIL
+    assert verdict.code == "workload"
+
+
+def test_requiring_workload_binding_admits_a_bound_quote(bound):
+    assert vec.verify(bound, require_workload_binding=True).verdict == "pass"
+
+
+# ------------------------------------------------------------------------------ input errors
+
+
+def test_the_evidence_takes_bytes_or_an_entry(bound):
+    with pytest.raises(TypeError):
+        checks.verify_inference_instance(
+            {"not": "evidence"},
+            nonce=bound.nonce,
+            chute_id=bound.chute_id,
+            instance_id=bound.instance_id,
+            e2e_pubkey=bound.key,
+            measurements=None,
+            collateral=None,
+            gpu=None,
+            at=bound.at,
+        )
+    with pytest.raises(ValueError):
+        vec.verify(bound, max_age=0)
+
+
+def test_key_binding_refuses_non_text():
+    with pytest.raises(InferenceEvidenceError):
+        key_binding(b"ab" * 32, "key")  # type: ignore[arg-type]
+    with pytest.raises(InferenceEvidenceError):
+        key_binding("ab" * 32, "kéy")
+
+
+# --------------------------------------------------------------- Intel's report and policy
+
+
+class _Verdict:
+    """A stand-in for ``TdxVerdict``: a passing or failing policy over a given TD report."""
+
+    def __init__(self, td10: dict, failing: tuple = ()):
+        from chutes_attest.tdx_policy import PolicyCheck
+
+        self.td10 = td10
+        self.status = "OutOfDate" if "tcb_status" in failing else "UpToDate"
+        self.checks = [
+            PolicyCheck(name, name not in failing, "stand-in")
+            for name in ("tcb_status", "advisories", "td_attributes", "not_debug")
+        ]
+        self.passed = not failing
+
+
+def _td10(quote_b64: str) -> dict:
+    from chutes_attest.inference_evidence.evidence import parse_tdx_quote
+
+    quote = parse_tdx_quote(base64.b64decode(quote_b64))
+    return {
+        "mr_td": quote.mrtd.lower(),
+        "rt_mr0": quote.rtmr0.lower(),
+        "rt_mr1": quote.rtmr1.lower(),
+        "rt_mr2": quote.rtmr2.lower(),
+        "rt_mr3": quote.rtmr3.lower(),
+        "report_data": quote.report_data.hex(),
+        "td_attributes": quote.td_attributes.hex(),
+    }
+
+
+def test_the_stand_in_report_of_the_quote_passes(bound):
+    td10 = _td10(bound.entry()["quote"])
+    verdict = vec.verify(bound, verify_quote=lambda raw, collateral, *, now: _Verdict(td10))
+    assert verdict.verdict == "pass", verdict.detail
+
+
+@pytest.mark.parametrize("field", ["mr_td", "rt_mr3", "report_data", "td_attributes"])
+def test_a_verified_report_that_differs_from_the_parsed_quote_is_refused(bound, field):
+    td10 = _td10(bound.entry()["quote"])
+    td10[field] = "00" * (len(td10[field]) // 2)
+    verdict = vec.verify(bound, verify_quote=lambda raw, collateral, *, now: _Verdict(td10))
+    assert verdict.checks["I3"].result == checks.FAIL
+    assert verdict.code == "quote_invalid"
+
+
+@pytest.mark.parametrize(
+    "failing,code",
+    [(("tcb_status",), "tcb"), (("advisories",), "tcb"), (("td_attributes",), "quote_invalid")],
+)
+def test_the_tdx_policys_refusal_names_its_code(bound, failing, code):
+    td10 = _td10(bound.entry()["quote"])
+    verdict = vec.verify(
+        bound, verify_quote=lambda raw, collateral, *, now: _Verdict(td10, failing)
+    )
+    assert verdict.checks["I3"].result == checks.FAIL
+    assert verdict.code == code
+
+
+def test_a_non_debug_attribute_bit_flip_fails_intels_signature(bound):
+    verdict = vec.verify(bound, entry=vec.flip_quote(bound.entry(), vec.TD_ATTRIBUTES + 4))
+    assert verdict.checks["I3"].result == checks.FAIL
+    assert verdict.checks["I3"].code == "quote_invalid"
+
+
+# ---------------------------------------------------------------------------- valid_until
+
+
+def test_valid_until_is_capped_by_nvidias_token_and_the_collateral(bound):
+    from chutes_attest.inference_evidence import nras
+
+    expiry = dt.datetime.fromtimestamp(nras.token_expiry(bound.nras_answer), dt.timezone.utc)
+    verdict = vec.verify(bound, max_age=10 * 86400)
+    assert verdict.valid_until == expiry
+    short = vec.verify(bound, max_age=60)
+    assert short.valid_until == short.verified_at + dt.timedelta(seconds=60)
+
+
+def test_a_workload_id_without_utf8_is_refused(bound):
+    entry = bound.entry()
+    entry["workload"] = dict(entry["workload"], chute_id="\ud800x")
+    with pytest.raises(chute_evidence.ChuteEvidenceError):
+        vec.verify(bound, entry=entry)
+    verdict = vec.verify(bound, entry=entry, as_bytes=True)
+    assert verdict.verdict == "fail"

@@ -1,0 +1,15 @@
+{
+ "chute_id": "b4d58772-e72b-55d1-9d73-d30dff6d2ed8",
+ "instance_id": "c71b1cc5-92fd-4872-9d83-e623d7123235",
+ "nonce": "f09bf11ca2f9a85a9f94d7dddb38045f5ce0ec3fa1d6d3663b8eb1e8ccd2ad49",
+ "evidence_at": "2026-11-29T21:23:52Z",
+ "collateral_fetched_at": "2026-11-29T21:23:51Z",
+ "nras_answered_at": "2026-11-29T21:23:51Z",
+ "verified_at": "2026-11-29T21:23:53Z",
+ "nras_request_sha256": "77fb55a9deac7f61b289805e7efa445456689040ef3b9ef6b0114d3a092414f6",
+ "listing": true,
+ "measurement": {
+  "version": "1.5.0",
+  "name": "8xh200 [10.2.1, numa-188c-1128g-nvsw-node1]"
+ }
+}

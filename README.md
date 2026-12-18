@@ -249,6 +249,69 @@ published, so chutes-attest cannot verify a GPU instance on its own: without it 
 verification fails (NOT VERIFIED). The GPU options of `verify` (`--require-gpu`,
 `--expected-binding`, `--owner-token-env`) apply only to GPU instances.
 
+The inference-evidence profile (below) does not use chutes-nvattest: it asks NVIDIA's Remote
+Attestation Service and checks the answer itself.
+
+## Inference evidence
+
+`chutes_attest.inference_evidence` verifies the evidence `api.chutes.ai` serves for the instances
+of a Chutes TEE model, the instances an end-to-end (E2E) encrypted request goes to:
+`GET /chutes/{chute_id}/evidence?nonce=` (every instance of a chute; no key for a public chute) or
+`GET /instances/{instance_id}/evidence?nonce=` (one instance; needs an API key). Each instance's
+TDX quote binds `n = sha256(nonce + e2e_pubkey)`, where `e2e_pubkey` is the instance's ML-KEM-768
+key as `GET /e2e/instances/{chute_id}` lists it: directly before VM image 1.6.0, and from 1.6.0
+hashed together with the chute, launch config and image the instance runs and its GPU and
+NVSwitch evidence.
+
+```python
+from chutes_attest.inference_evidence import verify_inference_instance
+
+verdict = verify_inference_instance(
+    evidence_bytes,            # the per-instance answer's bytes, or an entry of
+                               # chute_evidence.parse_chute_evidence(...) with chute_id_asked=
+    nonce=nonce,               # the 64-hex nonce you sent
+    chute_id=chute_id, instance_id=instance_id, e2e_pubkey=listed_key,
+    config_id=listed_config_id, version=listed_version,
+    measurements=measurement_list,   # inference_evidence.measurements.parse_measurements(...)
+    collateral=dcap_collateral,      # Intel DCAP collateral for the quote (dcap-qvl JSON)
+    gpu=nvidia_answer,               # inference_evidence.nras.GpuAnswer
+    at=evidence_time,
+)
+assert verdict.admitted, verdict.detail
+```
+
+The library opens no connection: the caller fetches the evidence, the measurement list, Intel's
+collateral and NVIDIA's answer and passes the bytes in. A verdict is `pass` only when every check
+passes:
+
+| Check | What it verifies |
+|---|---|
+| I1 listing | the listed key is a 1,184-byte ML-KEM-768 key; evidence that names an instance names the listed one (the name is the API's label; I4 is what ties the evidence to the key) |
+| I2 nonce | the evidence answers your nonce |
+| I3 hardware | Intel DCAP verifies the TDX quote (a TD 1.0 report) to the pinned Intel root on fresh collateral; TCB `UpToDate`, no unaccepted advisory, DEBUG clear |
+| I6 measurement | MRTD and RTMR0-3 equal a row of the measurement list |
+| I4 key binding | REPORTDATA[0:32] binds `n` in the layout of the matched row's VM image version |
+| I5 responder | REPORTDATA[32:64] binds the attestation service's RSA key, whose signature covers the nonce, the quote, the GPU evidence and (from 1.6.0) the workload |
+| I7 GPU | NVIDIA's Remote Attestation Service verdict on every GPU under `n`, its tokens checked against NVIDIA's keys, and the confidential-computing mode rule for the GPUs' architecture and the row's GPU count |
+| P8 workload | from VM image 1.6.0: the attested chute is the one you asked for, the launch config is the listed one, and optionally the image digest is the one `GET /chutes/image_digests` lists for the listed version |
+
+What a pass means: the key was bound, for your nonce, into a quote by the attestation service of
+a TD on genuine Intel TDX hardware, running a VM image whose measurements are a row of the list you
+chose, with NVIDIA's verdict on its GPUs; for VM images from 1.6.0, the attestation service also
+named this chute, launch config and image.
+
+Limits:
+
+- With the API's live measurement list (`GET /servers/tdx/measurements`), which VM images count as
+  accepted rests on the API's word. A pinned list file in the same format removes that.
+- Instances on VM images before 1.6.0 bind no workload: P8 is `not_applicable`, and which chute
+  the instance serves is not attested (`require_workload_binding=True` refuses them).
+- A pass does not say which code the chute's image runs, so it does not prove that the private key
+  never leaves the TD.
+- NVSwitch evidence is bound into the quote from 1.6.0 but not appraised by NVIDIA here; a one-GPU
+  pod's verdict covers its own GPU, not the VM's other GPUs or the other pods sharing the VM.
+- Intel TDX only: evidence of any other TEE type is refused (request it with `include_amd=false`).
+
 ## Other commands
 
 - `chutes-attest e2e-keys` verifies a chute's instances through the validator's evidence relay
@@ -294,14 +357,16 @@ and runs the suite; a skipped test fails the run. See `BUILD.md`.
 
 | Path | Contents |
 |---|---|
-| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `offline.py` |
+| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `offline.py`, `inference_evidence/` (inference instances' evidence) |
 | `tests/unit/` | the test suite |
-| `tests/assets/` | real evidence: TDX quotes and Intel collateral, SEV-SNP reports, AMD and Google certificates |
+| `tests/assets/` | real evidence: TDX quotes and Intel collateral, SEV-SNP reports, AMD and Google certificates; `inference/`: inference instances' evidence with Intel collateral and NVIDIA answers |
 | `tests/vectors/` | TDX and SEV-SNP policy vectors, pinned by sha256 |
 | `tests/fixtures/` | deterministic synthetic evidence builders |
 
 ## Licence
 
 [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0) (`LICENSE`): any use,
-including commercial, except providing a product that competes with Chutes. The certificates and
-collateral published by Intel, AMD and Google that it pins or tests with are theirs (`NOTICE`).
+including commercial, except providing a product that competes with Chutes.
+`chutes_attest/inference_evidence/` is under the MIT License (`NOTICE`). The certificates,
+collateral and attestation answers published by Intel, AMD, Google and NVIDIA that it pins or
+tests with are theirs (`NOTICE`).

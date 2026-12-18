@@ -27,6 +27,9 @@ CI (`.github/workflows/ci.yml`) runs `make test` on `ubuntu-24.04` with its CPyt
   `tests/assets/README.md` and the README in each subdirectory name the files.
 - `tests/vectors/`: the TDX and SNP policy vectors, each file pinned by sha256 in its
   `index.json`.
+- `tests/assets/inference/`: real evidence of Chutes inference instances as `api.chutes.ai` served
+  it, with the Intel DCAP collateral and NVIDIA Remote Attestation Service answers and keys
+  recorded for it (`tests/assets/inference/README.md`).
 - `tests/fixtures/`: deterministic synthetic builders (an SEV-SNP chain and report, a TDX v4
   quote, a TDVF firmware layout) and the report_data tag vectors. The synthetic SEV-SNP chain's
   RSA key is a test key embedded in `snp_synthetic.py`; it signs nothing outside these tests.
@@ -38,8 +41,10 @@ CI (`.github/workflows/ci.yml`) runs `make test` on `ubuntu-24.04` with its CPyt
 module-identity fallback in `chutes_attest/tdx_policy.py` applies to; `chutes_attest/tdx_verify.py`
 refuses any other installed version.
 
-GPU verification runs the external `chutes-nvattest` verifier, which is not part of this package
-and is not published; no test runs it. Manifest verification calls `cosign` on PATH; the tests
+GPU verification in manifest and receipt mode runs the external `chutes-nvattest` verifier, which
+is not part of this package and is not published; no test runs it. The inference-evidence
+profile's GPU check (`chutes_attest/inference_evidence/nras.py`) needs no external verifier; its
+tests appraise recorded NVIDIA answers offline. Manifest verification calls `cosign` on PATH; the tests
 replace it with stubs.
 
 ## Install

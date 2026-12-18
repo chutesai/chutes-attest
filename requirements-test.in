@@ -5,6 +5,7 @@ httpx>=0.28.1,<0.29
 pydantic>=2.9,<3
 typer>=0.15.0
 rich>13.0.0
+pyjwt>=2.7.0,<3
 poetry-core
 pytest
 pytest-asyncio
