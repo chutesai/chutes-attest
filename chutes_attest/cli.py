@@ -43,8 +43,24 @@ console = Console(emoji=False)
 err_console = Console(stderr=True, emoji=False)
 
 
+def _print_version(value: bool) -> None:
+    if value:
+        from chutes_attest import __version__
+
+        console.print(f"chutes-attest {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def _main() -> None:
+def _main(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_print_version,
+        is_eager=True,
+        help="Print the version and exit.",
+    ),
+) -> None:
     """Verify a Chutes TDX or SEV-SNP instance yourself. See `verify --help`."""
     # Present so typer keeps `verify` as a named subcommand (a single command would otherwise
     # become the implicit root: `chutes-attest --host ...` instead of `chutes-attest verify`).

@@ -10,7 +10,7 @@ from chutes_attest.tdx_policy import DCAP_QVL_AUDITED_VERSION
 
 ATTEST = Path(__file__).resolve().parents[2]
 AUDITED_DCAP_QVL = "0.5.3"
-PACKAGE_VERSION = "0.9.0"
+PACKAGE_VERSION = "0.10.0"
 # The release floors clients check, each named by the behaviour it requires.
 VERIFIER_FLOOR = "0.2.0"  # the tagged public-quote slot, dcap-qvl 0.5.3, the policy modules
 GCP_TDX_IDENTITY_FLOOR = "0.3.0"  # the GCP TDX instance identity token
@@ -24,6 +24,7 @@ ENDPOINT_ISOLATION_RELEASE = "0.8.0"  # workload.endpoint_isolation
 GCE_EKAK_REGIONS_RELEASE = "0.8.1"  # the GCE EK/AK CA Intermediate of every GCP SEV-SNP region
 OFFLINE_RELEASE = "0.8.2"  # the offline entry points and NVIDIA appraisal policy version 3
 COLLATERAL_SIGNER_RELEASE = "0.8.3"  # the TDX collateral signer pin
+RUNTIME_EVENTS_RELEASE = "0.9.0"  # runtime events and owner-held volume key facts
 
 
 def _attest_pyproject() -> dict:
@@ -58,6 +59,7 @@ def test_version_floor_constant():
         GCE_EKAK_REGIONS_RELEASE,
         OFFLINE_RELEASE,
         COLLATERAL_SIGNER_RELEASE,
+        RUNTIME_EVENTS_RELEASE,
     ):
         assert _release(floor) < _release(PACKAGE_VERSION), floor
     assert _attest_pyproject()["tool"]["poetry"]["version"] == chutes_attest.__version__
@@ -81,3 +83,13 @@ def test_pyproject_comment_names_the_pinned_version():
     assert "the same library the Chutes validator uses" not in readme
     assert "pip install chutes-attest\n" not in (ATTEST / "README.md").read_text()
     assert "not published on PyPI" in readme
+
+
+def test_the_command_prints_its_version():
+    from typer.testing import CliRunner
+
+    from chutes_attest import cli
+
+    result = CliRunner().invoke(cli.app, ["--version"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == f"chutes-attest {chutes_attest.__version__}"
