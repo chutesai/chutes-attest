@@ -50,7 +50,8 @@ export async function signWithSeed(seedHex: string, data: Uint8Array): Promise<s
 }
 
 /** A quote verifier that answers as ``spec`` says, in place of Intel DCAP (tools/vm_reference.py's
- * ``stand_in``): Intel's report is the quote's own TD report fields unless ``td10_change``. */
+ * ``stand_in``): Intel's report is the quote's own TD report fields unless ``td10_change``, and the
+ * policy's ``not_debug`` fails for a quote with DEBUG set, as Intel's report would say. */
 export function standIn(spec: Record<string, any> = {}): QuoteVerifier {
   return async (raw) => {
     if (spec.raises === "unavailable") throw new VerifierUnavailable("stand-in: no verdict");
@@ -66,7 +67,7 @@ export function standIn(spec: Record<string, any> = {}): QuoteVerifier {
       ["td_attributes", toHex(q.tdAttributes)],
     ]);
     for (const [field, value] of Object.entries((spec.td10_change ?? {}) as Record<string, string>)) td10.set(field, value);
-    const failing = new Set<string>(spec.failing ?? []);
+    const failing = new Set<string>([...(spec.failing ?? []), ...(q.debug ? ["not_debug"] : [])]);
     return {
       verified: obj([["advisory_ids", [...(spec.advisory_ids ?? [])]]]),
       checks: ["tcb_status", "advisories", "td_attributes", "not_debug"].map((name) => ({ name, passed: !failing.has(name), detail: "stand-in" })),

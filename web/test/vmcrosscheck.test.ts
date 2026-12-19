@@ -2,6 +2,8 @@
 // vm_verify for the listing, the /attest reader, REPORTDATA, the documents and the match, and
 // chutes-attest's I3 for the quote): on every scenario both reach the same code, the same row
 // results and codes, the same registers, key, TCB status, advisories, matched entry and expiry.
+// Where the compositions are comparable, the quote, binding and measurements rows of the SDK's own
+// vm_verify.evaluate on the same scenario agree with this check's too.
 // Needs the repository's Python test environment (make venv, or CHUTES_ATTEST_PYTHON) and a
 // checkout of chutesai/chutes-vm-sdk at the commit tools/vm_reference.py pins (CHUTES_VM_SDK).
 
@@ -14,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { b64decodeValidate } from "../src/b64.js";
 import { fromHex } from "../src/bytes.js";
 import { offlineQuoteVerifier } from "../src/checks.js";
-import { evaluateVmEndpoint, parseVmListing, vmRefusal, VmEndpointError, type VmEndpointResult } from "../src/vmEndpoint.js";
+import { evaluateVmEndpoint, parseVmListing, vmRefusal, VmEndpointError, type VmEndpointResult, type VmListing } from "../src/vmEndpoint.js";
 import { ensureDcap } from "./vectors.js";
 import { standIn } from "./vmVectors.js";
 
@@ -26,6 +28,8 @@ interface Scenario {
   name: string;
   inputs: Record<string, any>;
   result: Record<string, any>;
+  /** The quote, binding and measurements rows of the SDK's vm_verify.evaluate (null: not comparable). */
+  sdk: Record<string, { status: string; code: string | null; matched: [number, number] | null }> | null;
 }
 
 let scenarios: Scenario[] = [];
@@ -52,22 +56,27 @@ afterAll(() => {
 
 const blob = (digest: string): Uint8Array => b64decodeValidate(blobs[digest]!);
 
-/** What verifyVmEndpointInstance does with the scenario's bytes, with the collateral given. */
+/** What verifyVmEndpointInstance does with the scenario's inputs, with the collateral given. In the
+ * object form the page read the listing for ``listing_parsed_for`` first. */
 async function run(inputs: Record<string, any>): Promise<VmEndpointResult> {
-  let listing;
-  try {
-    listing = parseVmListing(blob(inputs.listing), inputs.endpoint_id);
-  } catch (error) {
-    if (error instanceof VmEndpointError) return vmRefusal(inputs.instance_id, "listing_invalid", error.message);
-    throw error;
+  let listing: VmListing | Uint8Array = blob(inputs.listing);
+  if (inputs.listing_form === "object") {
+    try {
+      listing = parseVmListing(listing, inputs.listing_parsed_for);
+    } catch (error) {
+      if (error instanceof VmEndpointError) return vmRefusal(inputs.instance_id, "listing_invalid", error.message);
+      throw error;
+    }
   }
   return evaluateVmEndpoint({
     listing,
+    endpointId: inputs.endpoint_id,
     instanceId: inputs.instance_id,
     attest: blob(inputs.attest),
     nonce: fromHex(inputs.nonce),
     measurementKeys: inputs.keys,
     machineTypes: inputs.machine_types,
+    imageSha256s: inputs.images ?? undefined,
     collateral: inputs.collateral,
     at: inputs.at,
     fetchedAt: inputs.fetched_at,
@@ -83,8 +92,24 @@ describe("the TDX VM endpoint check agrees with its Python reference", () => {
   it("covers every code the check decides and the vectors' cases", () => {
     expect(scenarios.length).toBeGreaterThan(200);
     expect(new Set(scenarios.map((s) => s.result.code))).toEqual(
-      new Set(["ok", "listing_invalid", "not_listed", "attest_invalid", "quote_invalid", "debug", "tcb", "binding", "machine_type", "measurements_unsigned", "measurements_unmatched", "unavailable"]),
+      new Set([
+        "ok",
+        "listing_invalid",
+        "not_listed",
+        "attest_invalid",
+        "quote_invalid",
+        "debug",
+        "tcb",
+        "binding",
+        "machine_type",
+        "image",
+        "measurements_unsigned",
+        "measurements_unmatched",
+        "unavailable",
+      ]),
     );
+    expect(scenarios.filter((s) => s.sdk !== null).length).toBeGreaterThan(100);
+    expect(scenarios.filter((s) => s.inputs.listing_form === "object").length).toBe(4);
     expect(scenarios.filter((s) => s.name.startsWith("document case: ")).length).toBe(17);
     expect(scenarios.filter((s) => s.name.startsWith("match case: ")).length).toBe(17);
     expect(scenarios.filter((s) => s.name.startsWith("REPORTDATA of a wrong form: ")).length).toBe(6);
@@ -112,6 +137,30 @@ describe("the TDX VM endpoint check agrees with its Python reference", () => {
       }
       if (got.verified !== (got.code === "ok")) mismatches.push(`${s.name}: verified without ok`);
     }
+    expect(mismatches).toEqual([]);
+  }, 600_000);
+
+  it("and with the SDK's own vm_verify.evaluate on the quote, binding and measurements rows", async () => {
+    const mismatches: string[] = [];
+    let measured = 0;
+    for (const s of scenarios) {
+      if (s.sdk === null) continue;
+      const got = await run(s.inputs);
+      const row = (name: string) => got.details.rows.find((r) => r.row === name)!;
+      for (const name of ["quote", "binding"]) {
+        if (row(name).status !== s.sdk[name]!.status) mismatches.push(`${s.name}: ${name} TS=${row(name).status} SDK=${s.sdk[name]!.status}`);
+      }
+      const sdk = s.sdk.measurements!;
+      // The SDK runs its measurements row only after its quote and binding rows pass.
+      if (sdk.status === "not_run") continue;
+      measured++;
+      const ts = row("measurements");
+      const matched = got.details.matched === null ? null : [got.details.matched.documentIndex, got.details.matched.entryIndex];
+      if (canonical([ts.status, ts.code, matched]) !== canonical([sdk.status, sdk.code, sdk.matched])) {
+        mismatches.push(`${s.name}: measurements TS=${canonical([ts.status, ts.code, matched])} SDK=${canonical([sdk.status, sdk.code, sdk.matched])}`);
+      }
+    }
+    expect(measured).toBeGreaterThan(50);
     expect(mismatches).toEqual([]);
   }, 600_000);
 });

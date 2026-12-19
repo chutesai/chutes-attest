@@ -213,15 +213,13 @@ describe("the listing reader", () => {
       [v.SECOND_INSTANCE, v.INSTANCE.project_number, "us-central1-b", v.VM2, ["n0nce-BBBB_1"]],
     ]);
     expect(listing.nonceExpiresIn).toBe(300);
-    expect(parseVmListing(new TextDecoder().decode(v.listingBytes())).endpointId).toBe(v.ENDPOINT_ID);
+    expect(parseVmListing(new TextDecoder().decode(v.listingBytes()), v.ENDPOINT_ID).endpointId).toBe(v.ENDPOINT_ID);
   });
 
-  it("requires the named endpoint, or a canonical endpoint id when none is named", () => {
+  it("requires the endpoint the page asked for", () => {
     expect(() => parseVmListing(v.listingBytes(), "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50")).toThrow(/another endpoint/);
-    const upper = v.baseListing();
-    upper.endpoint_id = v.ENDPOINT_ID.toUpperCase();
-    expect(() => parseVmListing(v.listingBytes(upper))).toThrow(/another endpoint/);
-    expect(parseVmListing(v.listingBytes(upper), v.ENDPOINT_ID.toUpperCase()).endpointId).toBe(v.ENDPOINT_ID.toUpperCase());
+    expect(() => parseVmListing(v.listingBytes(), v.ENDPOINT_ID.toUpperCase())).toThrow(/another endpoint/);
+    expect(() => parseVmListing(v.listingBytes(), undefined as unknown as string)).toThrow(/endpoint id the listing is read for is required/);
   });
 
   it("refuses more than 4 MiB, and anything not bytes or text, with listing_invalid", () => {
@@ -258,6 +256,7 @@ describe("the listing reader", () => {
 function args(overrides: Partial<VmEvaluateArgs> = {}): VmEvaluateArgs {
   return {
     listing: parseVmListing(v.listingBytes(), v.ENDPOINT_ID),
+    endpointId: v.ENDPOINT_ID,
     instanceId: v.INSTANCE.instance_id,
     attest: v.attestBody(v.PLAIN),
     nonce: v.NONCE1,
@@ -280,7 +279,7 @@ describe("a listed instance (Intel's verifier a stand-in)", () => {
       ["evidence", "pass", true, null],
       ["quote", "pass", true, null],
       ["binding", "pass", true, null],
-      ["machine_type", "pass", true, null],
+      ["vm", "pass", true, null],
       ["measurements", "pass", true, null],
     ]);
     expect(result.details.publicKeyB64).toBe(v.VM1);
@@ -312,6 +311,10 @@ describe("a listed instance (Intel's verifier a stand-in)", () => {
     ["no verdict from Intel's verifier", { verifyQuote: v.standIn({ raises: "unavailable" }) }, "unavailable"],
     ["another nonce", { nonce: new Uint8Array(32) }, "binding"],
     ["a machine type not pinned", { machineTypes: ["c3-standard-8"] }, "machine_type"],
+    ["another image pinned", { imageSha256s: ["23".repeat(32)] }, "image"],
+    ["an empty image pin", { imageSha256s: [] }, "image"],
+    ["a listing read for another endpoint", { endpointId: "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50" }, "listing_invalid"],
+    ["a listing's bytes of another endpoint", { listing: v.listingBytes(), endpointId: "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50" }, "listing_invalid"],
     ["only another key pinned", { measurementKeys: [v.KEY2] }, "measurements_unsigned"],
     ["another RTMR2", { attest: v.attestBody(v.withFields(v.PLAIN, { rtmr2: "ab".repeat(48) })) }, "measurements_unmatched"],
   ] as [string, Partial<VmEvaluateArgs>, string][]) {
@@ -321,6 +324,15 @@ describe("a listed instance (Intel's verifier a stand-in)", () => {
       expect(result.reason.length).toBeGreaterThan(0);
     });
   }
+
+  it("checks the image only when the page pins images", async () => {
+    const pinned = await evaluateVmEndpoint(args({ imageSha256s: ["23".repeat(32), v.IMAGE] }));
+    expect([pinned.code, pinned.details.rows[4]!.detail]).toEqual(["ok", `machine type c3-standard-4 is pinned; image ${v.IMAGE.slice(0, 16)}... is pinned`]);
+    const open = await evaluateVmEndpoint(args());
+    expect(open.details.rows[4]!.detail).toMatch(/no image is pinned/);
+    // The machine type decides first.
+    expect((await evaluateVmEndpoint(args({ machineTypes: ["c3-standard-8"], imageSha256s: [] }))).code).toBe("machine_type");
+  });
 
   it("names an unpinned measurement key as the likely cause of unsigned documents", async () => {
     const result = await evaluateVmEndpoint(args({ measurementKeys: [v.KEY2] }));
@@ -336,6 +348,8 @@ describe("a listed instance (Intel's verifier a stand-in)", () => {
       { maxAge: 0 },
       { nonce: new Uint8Array(31) },
       { at: Number.NaN },
+      { imageSha256s: [v.IMAGE.toUpperCase()] },
+      { imageSha256s: v.IMAGE as unknown as string[] },
     ] as Partial<VmEvaluateArgs>[]) {
       const result = await evaluateVmEndpoint(args(overrides));
       expect([result.verified, result.code]).toEqual([false, "unavailable"]);
@@ -421,7 +435,7 @@ describe("verifyVmEndpointInstance (Intel's collateral through the fetcher)", ()
         ["evidence", "pass"],
         ["quote", "pass"],
         ["binding", "fail"],
-        ["machine_type", "pass"],
+        ["vm", "pass"],
         ["measurements", "pass"],
       ]);
       expect(result.details.tcbStatus).toBe("UpToDate");
@@ -481,18 +495,28 @@ describe("verifyVmEndpointInstance (Intel's collateral through the fetcher)", ()
     expect([hung.verified, hung.code]).toEqual([false, "timeout"]);
   });
 
-  it("reads the listing's bytes, or takes a parsed listing, and refuses anything else", async () => {
+  it("reads the listing's bytes, or takes a listing read for the endpoint, and refuses anything else", async () => {
     const parsed = parseVmListing(await genuineListing(), v.ENDPOINT_ID);
-    const input = { instanceId: v.INSTANCE.instance_id, attest: v.attestBody(v.GCP_QUOTE), nonce: v.NONCE1 };
-    expect((await verifyVmEndpointInstance({ listing: parsed, ...input }, options(intel([])))).code).toBe("binding");
-    const invalid = await verifyVmEndpointInstance({ listing: utf8Encode("{}"), ...input }, options(intel([])));
+    const input = { endpointId: v.ENDPOINT_ID, instanceId: v.INSTANCE.instance_id, attest: v.attestBody(v.GCP_QUOTE), nonce: v.NONCE1 };
+    expect((await verifyVmEndpointInstance({ ...input, listing: parsed }, options(intel([])))).code).toBe("binding");
+    const invalid = await verifyVmEndpointInstance({ ...input, listing: utf8Encode("{}") }, options(intel([])));
     expect([invalid.code, invalid.details.rows[0]!.status]).toEqual(["listing_invalid", "fail"]);
-    const wrong = await verifyVmEndpointInstance({ listing: { instances: 1 } as never, ...input }, options(intel([])));
+    const wrong = await verifyVmEndpointInstance({ ...input, listing: { instances: 1 } as never }, options(intel([])));
     expect(wrong.code).toBe("listing_invalid");
-    const other = await verifyVmEndpointInstance({ listing: await genuineListing(), endpointId: "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50", ...input }, options(intel([])));
-    expect(other.code).toBe("listing_invalid");
-    const none = await verifyVmEndpointInstance({ listing: parsed, ...input }, { ...options(intel([])), fetcher: undefined as never });
+    const other = "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50";
+    expect((await verifyVmEndpointInstance({ ...input, listing: await genuineListing(), endpointId: other }, options(intel([])))).code).toBe("listing_invalid");
+    const object = await verifyVmEndpointInstance({ ...input, listing: parsed, endpointId: other }, options(intel([])));
+    expect([object.code, object.reason[0]]).toEqual(["listing_invalid", `the listing was read for endpoint ${v.ENDPOINT_ID}, not ${other}`]);
+    const none = await verifyVmEndpointInstance({ ...input, listing: parsed }, { ...options(intel([])), fetcher: undefined as never });
     expect(none.code).toBe("unavailable");
+  });
+
+  it("takes the image pin", async () => {
+    const input = { endpointId: v.ENDPOINT_ID, instanceId: v.INSTANCE.instance_id, attest: v.attestBody(v.GCP_QUOTE), nonce: v.NONCE1, listing: await genuineListing() };
+    const log: Logged[] = [];
+    const refused = await verifyVmEndpointInstance(input, options(intel(log), { imageSha256s: ["23".repeat(32)] }));
+    expect(refused.details.rows.find((r) => r.row === "vm")).toMatchObject({ status: "fail", code: "image" });
+    expect((await verifyVmEndpointInstance(input, options(intel([]), { imageSha256s: [v.IMAGE] }))).details.rows.find((r) => r.row === "vm")!.status).toBe("pass");
   });
 
   it("is exported from the package", () => {

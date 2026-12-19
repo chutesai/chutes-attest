@@ -5,15 +5,18 @@ reader, REPORTDATA, the measurement documents and the match (``match`` with an a
 admits exact entries only, ``[None]``), and this repository's inference-evidence I3
 (``checks.check_hardware`` over ``offline.verify_tdx_quote_offline``) for the quote. The rows are
 composed below in the order ``web/src/vmEndpoint.ts`` gives them; the first failing row's code is
-the answer's.
+the answer's. Where the two compositions are comparable, the SDK's own ``vm_verify.evaluate`` also
+runs (an admission that admits exact entries only, Google's provenance stubbed to pass, a one-key
+trust file), and its quote, binding and measurements rows are recorded for the comparison
+(``sdk_rows``), so a drift between this composition and the SDK's shows.
 
 Each scenario records the exact inputs (bytes by sha256 in ``blobs``) and the outcome, so the
 TypeScript check runs on the same bytes and the two outcomes are compared field by field.
 
     CHUTES_VM_SDK=<a checkout of chutesai/chutes-vm-sdk> python web/tools/vm_reference.py OUT.json
 
-The checkout's ``vm_verify.py``, ``trust.py`` and ``owner_trust.py`` must be the files pinned in
-``SDK_FILES`` (chutes-vm-sdk dccf8b1f297d0d200c6051b3336fbea4a087b1d1).
+The checkout's files in ``SDK_FILES`` must be the ones pinned there (chutes-vm-sdk
+dccf8b1f297d0d200c6051b3336fbea4a087b1d1).
 
 One deliberate difference from the SDK reader: ``trust.validate_callers`` accepts one JSON
 ``null`` caller (``canonical_uuid(None) == None``); the web reader refuses any caller that is not a
@@ -22,6 +25,7 @@ user id, and so does the reference below (``callers_are_ids``).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import copy
 import datetime as dt
@@ -39,6 +43,7 @@ sys.path.insert(0, str(ROOT))
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 
+from chutes_attest import offline, tdx_verify  # noqa: E402
 from chutes_attest.inference_evidence import checks  # noqa: E402
 from chutes_attest.inference_evidence.evidence import EvidenceError, parse_tdx_quote  # noqa: E402
 
@@ -47,6 +52,7 @@ SDK_FILES = {
     "chutes/endpoint/vm_verify.py": "f2435b75a0aaec051343712091966d2a44f8178f5dbb4edd2ca7168d374c43e6",
     "chutes/endpoint/trust.py": "31910f1d3b2cbcc2975872422aa77eb6353f5f8705e77eb670907c154d7b2cf5",
     "chutes/entrypoint/owner_trust.py": "5e9bf7daa6d5b4e62bbc92a4b2929aa2897a733a3793400b49d5d304393bf16c",
+    "chutes/entrypoint/runtime_statement_check.py": "45c7686fbdee09a73601b2c92466a6528e95fc67cfe605c7dd4f6922a7ac1019",
 }
 
 
@@ -78,11 +84,12 @@ vm_verify = load_sdk()
 
 VECTORS = ROOT / "web" / "test" / "vm-endpoint"
 GCP = ROOT / "tests" / "assets" / "gcp_tdx_offline"
-ROWS = ("listing", "evidence", "quote", "binding", "machine_type", "measurements")
+ROWS = ("listing", "evidence", "quote", "binding", "vm", "measurements")
 QUOTE_CHECKS = ("tcb_status", "advisories", "td_attributes", "not_debug")
 MAX_VM_LISTING_BYTES = 4 * 1024 * 1024
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
 ENDPOINT_ID = "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e5f"
+OTHER_ENDPOINT = "7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50"
 OWNER_ID = "0b9a8c7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d"
 CALLER_ID = "1c2d3e4f-5a6b-4c7d-8e9f-a0b1c2d3e4f5"
 
@@ -115,7 +122,8 @@ def callers_are_ids(listing: dict) -> bool:
 
 
 def stand_in(spec: dict):
-    """A quote verifier that answers as ``spec`` says (the same one the TypeScript side builds)."""
+    """A quote verifier that answers as ``spec`` says (the same one the TypeScript side builds):
+    the policy's ``not_debug`` fails for a quote with DEBUG set, as Intel's report would say."""
 
     def verify(raw, collateral, *, now):
         if spec.get("raises") == "unavailable":
@@ -133,7 +141,7 @@ def stand_in(spec: dict):
             "td_attributes": q.td_attributes.hex(),
         }
         td10.update(spec.get("td10_change") or {})
-        failing = set(spec.get("failing") or [])
+        failing = set(spec.get("failing") or []) | ({"not_debug"} if q.debug else set())
         return SimpleNamespace(
             status=spec.get("status", "UpToDate"),
             passed=not failing,
@@ -143,6 +151,21 @@ def stand_in(spec: dict):
         )
 
     return verify
+
+
+def read_listing(inputs: dict) -> dict:
+    """``validate_listing`` for the endpoint the page asked for. In the object form the page read
+    the listing for ``listing_parsed_for`` first, and the check requires that to be the endpoint."""
+    raw = base64.b64decode(BLOBS[inputs["listing"]])
+    if len(raw) > MAX_VM_LISTING_BYTES:
+        raise vm_verify.ListingInvalid("over 4 MiB")
+    parsed_for = inputs["endpoint_id"] if inputs["listing_form"] == "bytes" else inputs["listing_parsed_for"]
+    listing = vm_verify.validate_listing(vm_verify.strict_json(raw), parsed_for)
+    if not callers_are_ids(listing):
+        raise vm_verify.ListingInvalid("a caller is not a user id")
+    if parsed_for != inputs["endpoint_id"]:
+        raise vm_verify.ListingInvalid("the listing was read for another endpoint")
+    return listing
 
 
 def reference(inputs: dict) -> dict:
@@ -180,13 +203,8 @@ def reference(inputs: dict) -> dict:
             rows=[[name, rows[name]["status"], rows[name]["code"]] for name in ROWS],
         )
 
-    raw = base64.b64decode(BLOBS[inputs["listing"]])
     try:
-        if len(raw) > MAX_VM_LISTING_BYTES:
-            raise vm_verify.ListingInvalid("over 4 MiB")
-        listing = vm_verify.validate_listing(vm_verify.strict_json(raw), inputs["endpoint_id"])
-        if not callers_are_ids(listing):
-            raise vm_verify.ListingInvalid("a caller is not a user id")
+        listing = read_listing(inputs)
     except (ValueError, RecursionError):  # ListingInvalid, and strict JSON's refusals
         done("listing", "fail", "listing_invalid")
         return answer()
@@ -246,10 +264,12 @@ def reference(inputs: dict) -> dict:
             done("binding", "fail", "binding")
 
     machine_type = listing["vm"]["machine_type"]
-    if machine_type in inputs["machine_types"]:
-        done("machine_type", "pass")
+    if machine_type not in inputs["machine_types"]:
+        done("vm", "fail", "machine_type")
+    elif inputs["images"] is not None and listing["vm"]["image_sha256"] not in inputs["images"]:
+        done("vm", "fail", "image")
     else:
-        done("machine_type", "fail", "machine_type")
+        done("vm", "pass")
 
     keys = [base64.b64decode(item) for item in inputs["keys"]]
     documents = []
@@ -280,6 +300,79 @@ def reference(inputs: dict) -> dict:
         else:
             done("measurements", "fail", outcome)
     return answer(collateral)
+
+
+def sdk_rows(inputs: dict, result: dict):
+    """The quote, binding and measurements rows of the SDK's own ``vm_verify.evaluate`` on the
+    scenario, or None where the compositions differ by design: the listing in the object form; more
+    than one pinned key (the SDK's trust file holds one); a row before the quote that did not pass
+    here (the SDK compares the key in its binding row); a quote that is not a TDX quote v4 (the SDK
+    refuses it in its binding row, this check in its quote row); and a stand-in report that differs
+    from the quote (this check compares them, as the inference profile's I3 does)."""
+    spec = inputs["quote_verifier"]
+    if inputs["listing_form"] != "bytes" or len(inputs["keys"]) != 1 or spec.get("td10_change"):
+        return None
+    if [row[1] for row in result["rows"][:2]] != ["pass", "pass"]:
+        return None
+    from chutes_attest.quote import QuoteParseError, parse_quote
+
+    listing = read_listing(inputs)
+    instance = next(item for item in listing["instances"] if item.instance_id == inputs["instance_id"])
+    attest = base64.b64decode(BLOBS[inputs["attest"]])
+    try:
+        parse_quote(vm_verify.read_attest(attest)[0])
+    except QuoteParseError:
+        return None
+    vm = listing["vm"]
+    trust = SimpleNamespace(
+        vm={
+            "measurement_key": inputs["keys"][0],
+            "image_sha256": vm["image_sha256"],
+            "machine_type": vm["machine_type"],
+            "region": vm["region"],
+        },
+        vm_platform={
+            "project_numbers": [instance.project_number],
+            "regions": [vm["region"]],
+            "machine_types": list(inputs["machine_types"]),
+            "firmware_floor": {},
+        },
+    )
+
+    async def quote(raw, now):
+        if spec["kind"] == "offline":
+            return offline.verify_tdx_quote_offline(raw, inputs["collateral"], now=now)
+        if spec.get("raises") == "unavailable":
+            raise tdx_verify.VerifierUnavailable("stand-in: no verdict")
+        if spec.get("raises") == "rejected":
+            raise tdx_verify.TdxQuoteRejected("stand-in: refused")
+        return stand_in(spec)(raw, inputs["collateral"], now=now)
+
+    async def provenance(*_args):
+        return SimpleNamespace(detail=lambda: "stub")
+
+    hooks = vm_verify.Hooks(quote=quote, provenance=provenance, admit=lambda _mrtd, _floor, _now: [None])
+    rows = asyncio.run(
+        vm_verify.evaluate(
+            trust, instance, listing["documents"], attest, bytes.fromhex(inputs["nonce"]), now=instant(inputs["at"]), hooks=hooks
+        )
+    )
+    out = {}
+    for row in rows:
+        if row["row"] not in ("quote", "binding", "measurements"):
+            continue
+        status = "unproven" if row.get("incomplete") else row["status"]
+        code = {
+            vm_verify.MEASUREMENTS_UNSIGNED: "measurements_unsigned",
+            vm_verify.MEASUREMENTS_UNMATCHED: "measurements_unmatched",
+        }.get(row.get("code"), row.get("code"))
+        matched = None
+        for check in row["checks"]:
+            if check["name"] == "match" and check["status"] == "pass":
+                document, entry = check["detail"].replace("document ", "").replace("entry ", "").split(", ")
+                matched = [int(document), int(entry)]
+        out[row["row"]] = {"status": status, "code": code if status == "fail" else None, "matched": matched}
+    return out
 
 
 # ------------------------------------------------------------------------------- the inputs
@@ -406,16 +499,22 @@ def inputs(
     max_age=900,
     quote_verifier=STAND_IN,
     endpoint_id=ENDPOINT_ID,
+    listing_form="bytes",
+    listing_parsed_for=None,
+    images=None,
 ) -> dict:
     listing_bytes = listing if isinstance(listing, bytes) else compact(listing if listing is not None else base_listing())
     return {
         "listing": blob(listing_bytes),
+        "listing_form": listing_form,
+        "listing_parsed_for": ENDPOINT_ID if listing_parsed_for is None else listing_parsed_for,
         "endpoint_id": endpoint_id,
         "instance_id": instance_id,
         "attest": blob(attest if attest is not None else attest_body(PLAIN)),
         "nonce": nonce,
         "keys": list(keys),
         "machine_types": list(machine_types),
+        "images": None if images is None else list(images),
         "collateral": collateral,
         "at": at,
         "fetched_at": at if fetched_at is None else fetched_at,
@@ -454,7 +553,12 @@ def scenarios():
         yield f"listing: {name}", inputs(listing=listing_with(change))
     for name, raw in LISTING_BYTES:
         yield f"listing bytes: {name}", inputs(listing=raw)
-    yield "listing names another endpoint id", inputs(endpoint_id="7d0c5e4a-2b1f-4c3d-9e8f-0a1b2c3d4e50")
+    yield "listing names another endpoint id", inputs(endpoint_id=OTHER_ENDPOINT)
+    yield "a listing read for this endpoint", inputs(listing_form="object")
+    yield "a listing read for another endpoint", inputs(listing_form="object", endpoint_id=OTHER_ENDPOINT)
+    other = listing_with(lambda v: v.update(endpoint_id=OTHER_ENDPOINT))
+    yield "another endpoint's listing, read for it", inputs(listing=other, listing_form="object", listing_parsed_for=OTHER_ENDPOINT)
+    yield "another endpoint's listing, read for this one", inputs(listing=other, listing_form="object")
 
     # The instance and the VM's key.
     yield "instance not listed", inputs(instance_id="5813945712345678903")
@@ -498,6 +602,16 @@ def scenarios():
     # The machine type.
     yield "machine type not pinned", inputs(machine_types=("c3-standard-8",))
     yield "machine type pinned among others", inputs(machine_types=("c3-standard-8", "c3-standard-4"))
+
+    # The image pin (absent: not checked).
+    yield "the listing's image pinned", inputs(images=(IMAGE,))
+    yield "the listing's image pinned among others", inputs(images=("23" * 32, IMAGE))
+    yield "another image pinned", inputs(images=("23" * 32,))
+    yield "no image pinned (an empty list)", inputs(images=())
+    yield "neither machine type nor image pinned", inputs(machine_types=("c3-standard-8",), images=())
+    yield "the image pinned, the document of another image", inputs(
+        listing=listing_with(lambda v: v["vm"].update(image_sha256="23" * 32)), images=("23" * 32,)
+    )
     eight = MEASUREMENTS["match_cases"][7]
     assert eight["endpoint_machine_type"] == "c3-standard-8"
     yield "a c3-standard-8 endpoint with c3-standard-4 registers", inputs(
@@ -591,6 +705,11 @@ def scenarios():
     yield "genuine quote: the vectors' document", inputs(attest=attest_body(GCP_QUOTE), quote_verifier=real)
 
 
+def instance_numbered(entry: dict, number: int) -> dict:
+    """A copy of a listed instance under another instance id."""
+    return dict(copy.deepcopy(entry), instance_id=str(number), gce=dict(entry["gce"], instance_id=str(number)))
+
+
 def _drop(path):
     def change(value):
         target = value
@@ -652,7 +771,7 @@ LISTING_CHANGES = [
     ("a document's signature as a number", _set(["measurements", 0, "signature_b64"], 1)),
     ("an empty document", _set(["measurements", 0], document_item(b"", DOC0["signature_b64"]))),
     ("no instances", _set(["instances"], [])),
-    ("17 instances", lambda v: v.update(instances=[dict(copy.deepcopy(v["instances"][0]), instance_id=str(10**18 + i), gce=dict(v["instances"][0]["gce"], instance_id=str(10**18 + i))) for i in range(17)])),
+    ("17 instances", lambda v: v.update(instances=[instance_numbered(v["instances"][0], 10**18 + i) for i in range(17)])),
     ("an instance id with a leading zero", lambda v: (v["instances"][0].update(instance_id="0" + INSTANCE["instance_id"]), v["instances"][0]["gce"].update(instance_id="0" + INSTANCE["instance_id"]))),
     ("an instance id as a number", lambda v: (v["instances"][0].update(instance_id=int(INSTANCE["instance_id"])), v["instances"][0]["gce"].update(instance_id=int(INSTANCE["instance_id"])))),
     ("an instance id of 2**64", lambda v: (v["instances"][0].update(instance_id=str(2**64)), v["instances"][0]["gce"].update(instance_id=str(2**64)))),
@@ -695,6 +814,7 @@ LISTING_BYTES = [
     ("empty", b""),
 ]
 
+
 def noncanonical(text: str) -> str:
     """Base64 of the same bytes with nonzero unused bits before the padding (not canonical)."""
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
@@ -732,10 +852,12 @@ def main() -> None:
         if name in names:
             raise SystemExit(f"scenario {name!r} twice")
         names.add(name)
-        results.append({"name": name, "inputs": item, "result": reference(item)})
+        result = reference(item)
+        results.append({"name": name, "inputs": item, "result": result, "sdk": sdk_rows(item, result)})
     target.write_text(json.dumps({"sdk_commit": SDK_COMMIT, "scenarios": results, "blobs": BLOBS}))
     codes = sorted({item["result"]["code"] for item in results})
-    print(f"{len(results)} VM endpoint scenarios ({', '.join(codes)}) -> {target}")
+    compared = sum(item["sdk"] is not None for item in results)
+    print(f"{len(results)} VM endpoint scenarios ({', '.join(codes)}); {compared} also under vm_verify.evaluate -> {target}")
 
 
 if __name__ == "__main__":

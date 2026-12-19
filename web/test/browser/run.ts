@@ -85,6 +85,7 @@ export async function runVm(): Promise<Record<string, unknown>> {
   const gcpAt = Math.floor(Date.parse(JSON.parse(await text("/gcp-fixtures/collateral.json")).fetched_at) / 1000) * 1000;
   const base = {
     listing: parseVmListing(f.listingBytes(), ENDPOINT_ID),
+    endpointId: ENDPOINT_ID,
     instanceId: f.INSTANCE.instance_id,
     nonce: f.NONCE1,
     measurementKeys: [f.KEY1],

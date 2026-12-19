@@ -101,7 +101,7 @@ describe("under a CSP with 'wasm-unsafe-eval' and no 'unsafe-eval'", () => {
       expect(vm.pass).toEqual({ verified: true, code: "ok", unsigned: "measurements_unsigned" });
       expect(vm.genuine).toEqual({
         code: "binding",
-        rows: { listing: "pass", evidence: "pass", quote: "pass", binding: "fail", machine_type: "pass", measurements: "pass" },
+        rows: { listing: "pass", evidence: "pass", quote: "pass", binding: "fail", vm: "pass", measurements: "pass" },
         tcbStatus: "UpToDate",
       });
     }

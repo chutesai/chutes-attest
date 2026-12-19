@@ -8,6 +8,7 @@
 import { b64decodeValidate, b64encode } from "./b64.js";
 import { asciiBytes, concat, equal, toHex, utf8Decode, utf8Encode } from "./bytes.js";
 import { checkHardware, FAIL, offlineQuoteVerifier, PASS, type QuoteVerifier } from "./checks.js";
+import { dcapLoaded } from "./dcap/dcap.js";
 import { EvidenceError, parseTdxQuote, type TdxQuote } from "./evidence.js";
 import type { Fetcher } from "./fetcher.js";
 import { isList, isObject, parse, PyFloat, type JsonObject, type JsonValue } from "./json.js";
@@ -48,8 +49,8 @@ const MACHINE_TYPE = /^[a-z][a-z0-9-]{0,62}$/;
 const NONCE_TEXT = /^[A-Za-z0-9_-]{1,128}$/;
 const ROUTE = /^(\/[a-z][a-z0-9_-]*)+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const EXACT_KEYS = ["machine_type", "mrtd", "rtmr0", "rtmr1", "rtmr2", "rtmr3"].sort().join(",");
-const FOLLOWING_KEYS = ["machine_type", "mrtd", "rtmr0_template", "rtmr1", "rtmr2", "rtmr3"].sort().join(",");
+const EXACT_FORM = ["machine_type", "mrtd", "rtmr0", "rtmr1", "rtmr2", "rtmr3"];
+const FOLLOWING_FORM = ["machine_type", "mrtd", "rtmr0_template", "rtmr1", "rtmr2", "rtmr3"];
 
 export const VM_ENDPOINT_CODES = [
   "ok",
@@ -61,6 +62,7 @@ export const VM_ENDPOINT_CODES = [
   "tcb",
   "binding",
   "machine_type",
+  "image",
   "measurements_unsigned",
   "measurements_unmatched",
   "unavailable",
@@ -70,7 +72,7 @@ export const VM_ENDPOINT_CODES = [
 export type VmEndpointCode = (typeof VM_ENDPOINT_CODES)[number];
 
 /** The rows in the order they decide the code: the first failing row's code is the answer's. */
-export const VM_ENDPOINT_ROWS = ["listing", "evidence", "quote", "binding", "machine_type", "measurements"] as const;
+export const VM_ENDPOINT_ROWS = ["listing", "evidence", "quote", "binding", "vm", "measurements"] as const;
 export type VmEndpointRowName = (typeof VM_ENDPOINT_ROWS)[number];
 
 /** Bytes this check refuses: ``listing_invalid`` (``parseVmListing``) or ``attest_invalid``
@@ -202,12 +204,12 @@ export async function vmReportData(nonce: Uint8Array, publicKey: Uint8Array): Pr
  * ``tdx_vm``; the owner, mode, routes and callers of the validator's rules; the ``vm`` block; 0 to
  * 16 measurement documents (canonical base64 of 1 to 65,536 bytes with their sha256); 1 to 16
  * instances, each a GCE instance id equal to its ``gce.instance_id``, a project number, a zone, a
- * 1184-byte E2E key and its nonces; ``nonce_expires_in`` in (0, 3600]. ``endpointId``: the
- * listing must name it (without it, any canonical endpoint id). Throws ``VmEndpointError``
- * (``listing_invalid``).
+ * 1184-byte E2E key and its nonces; ``nonce_expires_in`` in (0, 3600]. The listing must name
+ * ``endpointId``, the endpoint the page asked for. Throws ``VmEndpointError`` (``listing_invalid``).
  */
-export function parseVmListing(raw: Uint8Array | string, endpointId?: string): VmListing {
+export function parseVmListing(raw: Uint8Array | string, endpointId: string): VmListing {
   const bad = (message: string) => new VmEndpointError("listing_invalid", message);
+  if (typeof endpointId !== "string") throw bad("the endpoint id the listing is read for is required");
   let bytes: Uint8Array;
   if (typeof raw === "string") {
     try {
@@ -229,7 +231,7 @@ export function parseVmListing(raw: Uint8Array | string, endpointId?: string): V
   }
   if (!isObject(value)) throw bad("the listing is not a JSON object");
   const id = value.get("endpoint_id");
-  if (endpointId !== undefined ? id !== endpointId : !(typeof id === "string" && UUID.test(id))) throw bad("the listing names another endpoint");
+  if (id !== endpointId) throw bad("the listing names another endpoint");
   if (value.get("kind") !== "tdx_vm") throw bad("the listing is not a TDX VM endpoint's");
   const owner = value.get("owner_id");
   if (typeof owner !== "string" || !UUID.test(owner)) throw bad("the listing names no owner user id");
@@ -374,17 +376,19 @@ export function readVmAttest(raw: Uint8Array): { quote: Uint8Array; publicKey: U
 
 // --------------------------------------------------------------------- measurement documents
 
+/** ``object`` has exactly the members ``names`` (keys are unique in strict JSON). */
+const exactly = (object: JsonObject, names: readonly string[]): boolean => object.size === names.length && names.every((name) => object.has(name));
+
 function entryOk(entry: JsonValue): boolean {
   if (!isObject(entry)) return false;
   const machine = entry.get("machine_type");
   if (typeof machine !== "string" || !MACHINE_TYPE.test(machine)) return false;
   if (!hex96(entry.get("rtmr1")) || !hex96(entry.get("rtmr2"))) return false;
   if (!entry.has("rtmr3") || (entry.get("rtmr3") !== null && !hex96(entry.get("rtmr3")))) return false;
-  const keys = [...entry.keys()].sort().join(",");
-  if (keys === EXACT_KEYS) return hex96(entry.get("mrtd")) && hex96(entry.get("rtmr0"));
-  if (keys === FOLLOWING_KEYS) {
+  if (exactly(entry, EXACT_FORM)) return hex96(entry.get("mrtd")) && hex96(entry.get("rtmr0"));
+  if (exactly(entry, FOLLOWING_FORM)) {
     const template = entry.get("rtmr0_template");
-    if (entry.get("mrtd") !== GCE_ENDORSED || !isObject(template) || template.size !== 2 || !template.has("before_cfv") || !template.has("after_cfv")) return false;
+    if (entry.get("mrtd") !== GCE_ENDORSED || !isObject(template) || !exactly(template, ["before_cfv", "after_cfv"])) return false;
     const after = template.get("after_cfv");
     return hex96(template.get("before_cfv")) && isList(after) && after.length >= 1 && after.length <= MAX_TEMPLATE_EVENTS && after.every(hex96);
   }
@@ -490,7 +494,10 @@ export function matchExact(
 // ------------------------------------------------------------------------------ the rows
 
 export interface VmEvaluateArgs {
-  listing: VmListing;
+  /** The listing as ``parseVmListing`` read it for ``endpointId``, or its bytes. */
+  listing: VmListing | Uint8Array | string;
+  /** The endpoint the page asked for: the listing must name it. */
+  endpointId: string;
   instanceId: string;
   /** The VM's ``/attest`` body as relayed. */
   attest: Uint8Array;
@@ -500,10 +507,13 @@ export interface VmEvaluateArgs {
   measurementKeys: readonly string[];
   /** Pinned machine types the endpoint may run on. */
   machineTypes: readonly string[];
+  /** Pinned images (the listing's ``vm.image_sha256``, lower-case hex); absent: not checked. */
+  imageSha256s?: readonly string[];
   /** The quote's DCAP collateral (dcap-qvl's collateral JSON), when not fetched. */
   collateral?: unknown;
-  /** Fetches the quote's collateral (throws ``Unavailable``); asked only for a TDX quote v4 without
-   * DEBUG whose evidence carries the listed key. Takes precedence over ``collateral``. */
+  /** Fetches the quote's collateral (throws ``Unavailable`` with the reason, the quote row's
+   * detail); asked only for a TDX quote v4 without DEBUG whose evidence carries the listed key.
+   * Takes precedence over ``collateral``. */
   fetchCollateral?: (quote: Uint8Array) => Promise<unknown>;
   /** Unix milliseconds: the time Intel's answers are judged at and the verdict expires against. */
   at: number;
@@ -563,6 +573,37 @@ export function vmRefusal(instanceId: string, code: VmEndpointCode, reason: stri
   return answer(instanceId, rows, {}, { code, reason });
 }
 
+function looksLikeListing(value: unknown): value is VmListing {
+  if (typeof value !== "object" || value === null) return false;
+  const listing = value as Partial<VmListing>;
+  return (
+    typeof listing.endpointId === "string" &&
+    Array.isArray(listing.instances) &&
+    Array.isArray(listing.documents) &&
+    typeof listing.vm === "object" &&
+    listing.vm !== null &&
+    typeof listing.vm.machineType === "string" &&
+    typeof listing.vm.imageSha256 === "string" &&
+    typeof listing.vm.measurementKeySha256 === "string"
+  );
+}
+
+/** The listing for ``endpointId``: its bytes read by ``parseVmListing``, or a listing it read for
+ * that endpoint; else the reason it is refused (``listing_invalid``). */
+function listingFor(value: VmEvaluateArgs["listing"], endpointId: string): VmListing | string {
+  if (value instanceof Uint8Array || typeof value === "string") {
+    try {
+      return parseVmListing(value, endpointId);
+    } catch (error) {
+      if (error instanceof VmEndpointError) return error.message;
+      throw error;
+    }
+  }
+  if (!looksLikeListing(value)) return "the listing is neither its bytes nor what parseVmListing returns";
+  if (value.endpointId !== endpointId) return `the listing was read for endpoint ${value.endpointId.slice(0, 64)}, not ${String(endpointId).slice(0, 64)}`;
+  return value;
+}
+
 /**
  * Every row for one listed instance, given the VM's evidence for this client's nonce (the pure
  * part of ``verifyVmEndpointInstance``; collateral given or fetched through ``fetchCollateral``).
@@ -577,6 +618,10 @@ export async function evaluateVmEndpoint(args: VmEvaluateArgs): Promise<VmEndpoi
   if (!Array.isArray(args.machineTypes) || args.machineTypes.length === 0 || args.machineTypes.some((m) => typeof m !== "string")) {
     return vmRefusal(instanceId, "unavailable", "no machine type is pinned");
   }
+  const images = args.imageSha256s;
+  if (images !== undefined && (!Array.isArray(images) || images.some((image) => typeof image !== "string" || !HEX64.test(image)))) {
+    return vmRefusal(instanceId, "unavailable", "the pinned images are a list of image sha256s (64 lower-case hex)");
+  }
   const at = args.at;
   const fetchedAt = Math.min(args.fetchedAt ?? at, at);
   if (!Number.isFinite(at) || !Number.isFinite(fetchedAt)) return vmRefusal(instanceId, "unavailable", "the verification and fetch times must be times");
@@ -587,7 +632,8 @@ export async function evaluateVmEndpoint(args: VmEvaluateArgs): Promise<VmEndpoi
     if (error instanceof Unavailable) return vmRefusal(instanceId, "unavailable", error.message);
     throw error;
   }
-  const listing = args.listing;
+  const listing = listingFor(args.listing, args.endpointId);
+  if (typeof listing === "string") return vmRefusal(instanceId, "listing_invalid", listing);
   const rows = rowsFresh();
   const details: Partial<VmEndpointResult["details"]> = {};
   const set = (name: VmEndpointRowName, status: VmEndpointRow["status"], detail: string, code: VmEndpointCode | null = null) =>
@@ -652,7 +698,7 @@ export async function evaluateVmEndpoint(args: VmEvaluateArgs): Promise<VmEndpoi
       }
     }
     if (fetchProblem !== null) {
-      set("quote", "unproven", `Intel's collateral for the quote could not be fetched: ${fetchProblem}`);
+      set("quote", "unproven", fetchProblem);
     } else {
       let verdict: TdxVerdict | null = null;
       const base = args.verifyQuote ?? offlineQuoteVerifier();
@@ -675,9 +721,15 @@ export async function evaluateVmEndpoint(args: VmEvaluateArgs): Promise<VmEndpoi
     }
   }
 
-  // machine_type: the listing's machine type is a pinned one.
-  if (args.machineTypes.includes(listing.vm.machineType)) set("machine_type", "pass", `machine type ${listing.vm.machineType} is pinned`);
-  else set("machine_type", "fail", `the listing's machine type ${listing.vm.machineType} is not pinned (${args.machineTypes.join(", ").slice(0, 200)})`, "machine_type");
+  // vm: the listing's machine type is a pinned one, and so is its image when the page pins images.
+  const image = listing.vm.imageSha256;
+  if (!args.machineTypes.includes(listing.vm.machineType)) {
+    set("vm", "fail", `the listing's machine type ${listing.vm.machineType} is not pinned (${args.machineTypes.join(", ").slice(0, 200)})`, "machine_type");
+  } else if (images !== undefined && !images.includes(image)) {
+    set("vm", "fail", `machine type ${listing.vm.machineType} is pinned; the listing's image ${image.slice(0, 16)}... is not (${images.length} pinned)`, "image");
+  } else {
+    set("vm", "pass", `machine type ${listing.vm.machineType} is pinned; ` + (images === undefined ? `no image is pinned (image ${image.slice(0, 16)}...)` : `image ${image.slice(0, 16)}... is pinned`));
+  }
 
   // measurements: the documents under the pinned keys, then the exact entries.
   const parsed: (JsonObject[] | null)[] = [];
@@ -738,8 +790,9 @@ export interface VmEndpointInput {
   /** The listing as ``parseVmListing`` read it, or its bytes (read here; ``listing_invalid`` when
    * they are refused). */
   listing: VmListing | Uint8Array | string;
-  /** The endpoint id the listing must name, when ``listing`` is bytes. */
-  endpointId?: string;
+  /** The endpoint the page asked for: the listing must name it (a parsed listing must have been
+   * read for it). */
+  endpointId: string;
   instanceId: string;
   /** The VM's ``/attest`` body as relayed (``GET .../evidence?instance_id=&nonce=``). */
   attest: Uint8Array;
@@ -755,6 +808,9 @@ export interface VmEndpointOptions {
   measurementKeys: string[];
   /** The machine types the page allows. */
   machineTypes: string[];
+  /** The images the page allows (the listing's ``vm.image_sha256``, lower-case hex). Absent: any
+   * image a pinned key signed a document for; an empty list refuses every listing (``image``). */
+  imageSha256s?: string[];
   /** Every network request goes through it: Intel's collateral for the quote, nothing else. */
   fetcher: Fetcher;
   /** Intel's PCS or a PCCS (default ``https://api.trustedservices.intel.com``). */
@@ -773,20 +829,6 @@ export interface VmEndpointOptions {
 }
 
 const ms = (value: Date | number | undefined, fallback: number): number => (value === undefined ? fallback : value instanceof Date ? value.getTime() : value);
-
-function looksLikeListing(value: unknown): value is VmListing {
-  if (typeof value !== "object" || value === null) return false;
-  const listing = value as Partial<VmListing>;
-  return (
-    Array.isArray(listing.instances) &&
-    Array.isArray(listing.documents) &&
-    typeof listing.vm === "object" &&
-    listing.vm !== null &&
-    typeof listing.vm.machineType === "string" &&
-    typeof listing.vm.imageSha256 === "string" &&
-    typeof listing.vm.measurementKeySha256 === "string"
-  );
-}
 
 /**
  * Whether the E2E key a TDX VM endpoint's listing names for ``input.instanceId`` may be encrypted
@@ -815,29 +857,27 @@ export async function verifyVmEndpointInstance(input: VmEndpointInput, options: 
     }, timeout);
   });
   const run = async (): Promise<VmEndpointResult> => {
-    let listing: VmListing;
-    if (input.listing instanceof Uint8Array || typeof input.listing === "string") {
-      try {
-        listing = parseVmListing(input.listing, input.endpointId);
-      } catch (error) {
-        if (error instanceof VmEndpointError) return vmRefusal(instanceId, "listing_invalid", error.message);
-        throw error;
-      }
-    } else if (looksLikeListing(input.listing)) {
-      listing = input.listing;
-    } else {
-      return vmRefusal(instanceId, "listing_invalid", "the listing is neither its bytes nor what parseVmListing returns");
-    }
     const at = ms(options.now, Date.now());
     const cache = options.cache ?? createVerifierCache();
+    const fetchCollateral = async (raw: Uint8Array): Promise<unknown> => {
+      if (!dcapLoaded()) throw new Unavailable("Intel DCAP's module is not loaded: call loadDcap with its bytes before verifying");
+      try {
+        return await collateralFor(raw, { fetcher: options.fetcher, pccsUrl: options.pccsUrl, signal: controller.signal }, cache);
+      } catch (error) {
+        if (error instanceof Unavailable) throw new Unavailable(`Intel's collateral for the quote could not be fetched: ${error.message}`);
+        throw error;
+      }
+    };
     return evaluateVmEndpoint({
-      listing,
+      listing: input.listing,
+      endpointId: input.endpointId,
       instanceId: input.instanceId,
       attest: input.attest,
       nonce: input.nonce,
       measurementKeys: options.measurementKeys,
       machineTypes: options.machineTypes,
-      fetchCollateral: (raw) => collateralFor(raw, { fetcher: options.fetcher, pccsUrl: options.pccsUrl, signal: controller.signal }, cache),
+      imageSha256s: options.imageSha256s,
+      fetchCollateral,
       at,
       fetchedAt: ms(input.fetchedAt, at),
       maxAge: options.maxAgeSeconds ?? VM_MAX_AGE,
