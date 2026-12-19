@@ -1,0 +1,16 @@
+{
+ "chute_id": "7aa5e899-c0ba-5482-af48-d3f31d635c9f",
+ "instance_id": "136f39f8-0e6a-419b-8864-3da7149b429d",
+ "nonce": "4db9b9b1db5cc1dc7c8c6e66839fdcac2bb7f264f2d80371d35c592c8c896848",
+ "evidence_at": "2026-12-18T23:24:04Z",
+ "collateral_fetched_at": "2026-12-18T23:28:59Z",
+ "nras_answered_at": "2026-12-18T23:29:00Z",
+ "verified_at": "2026-12-18T23:29:01Z",
+ "nras_request_sha256": "fef84fd075981215d7029fc07275dd3538aafdf5b5a800041e86f55e1de9f37d",
+ "listing": false,
+ "gpu_challenge": "3a75a1fd033af472f6bf3920e6949ceec1e7d122c50eadf8c4967fa2d2400422",
+ "measurement": {
+  "version": "1.5.0",
+  "name": "8xpro_6000 [10.2.1, numa-124c-768g] (58443435b208)"
+ }
+}

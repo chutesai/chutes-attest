@@ -3,7 +3,7 @@ name = "chutes-attest"
 version = "0.9.0"
 description = "Verify a Chutes confidential instance (Intel TDX or AMD SEV-SNP) yourself, without trusting its host or the Chutes validator."
 authors = ["Chutes <support@chutes.ai>"]
-license = "LicenseRef-PolyForm-Shield-1.0.0"
+license = "LicenseRef-PolyForm-Shield-1.0.0 AND MIT"
 readme = "README.md"
 packages = [{include = "chutes_attest"}]
 
@@ -20,6 +20,9 @@ pydantic = ">=2.9,<3"
 # Parameter.make_metavar(); typer 0.14 breaks on it).
 typer = ">=0.15.0"
 rich = ">13.0.0"
+# The GPU check of the inference-evidence profile verifies NVIDIA's ES384 tokens with PyJWT
+# (chutes_attest/inference_evidence/nvattest/jwks.py).
+pyjwt = ">=2.7.0,<3"
 
 [tool.poetry.scripts]
 chutes-attest = "chutes_attest.cli:main"
