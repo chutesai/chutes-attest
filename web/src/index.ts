@@ -38,3 +38,20 @@ export { parseMeasurements, parseImageDigests, type MeasurementList, type ImageD
 export { gpuRequest, parseGpuKeys, NRAS_ATTEST_URL, NRAS_JWKS_URL, POLICY_SHA256, type GpuAnswer, type GpuKeys, type GpuVerdict } from "./nras/nras.js";
 export { INTEL_SGX_ROOT_CA_SHA256 } from "./tdx/verify.js";
 export { INTEL_PCS_URL } from "./tdx/collateral.js";
+export {
+  parseVmListing,
+  readVmAttest,
+  vmReportData,
+  verifyVmEndpointInstance,
+  VmEndpointError,
+  VM_ENDPOINT_CODES,
+  VM_ENDPOINT_ROWS,
+  VM_ATTEST_TAG,
+  type VmListing,
+  type VmEndpointInput,
+  type VmEndpointOptions,
+  type VmEndpointResult,
+  type VmEndpointRow,
+  type VmEndpointCode,
+  type VmRegisters,
+} from "./vmEndpoint.js";

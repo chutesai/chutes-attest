@@ -2,6 +2,23 @@
 
 Releases before 0.11.0 are described in their GitHub release notes.
 
+## Unreleased
+
+### Added
+
+- **Web: the TDX VM endpoint check** (#13). `verifyVmEndpointInstance` checks an instance of a
+  bring-your-own Intel TDX VM endpoint before a page encrypts to the E2E key its listing names: the
+  listing and `/attest` readers, Intel DCAP and the TDX policy (the inference profile's I3) over
+  collateral fetched through the page's fetcher, REPORTDATA over the page's nonce and the key
+  (chutes-vm-endpoint-gate's specification 4.1), a pinned machine type, and the quote's registers
+  against the exact entries of measurement documents signed by a pinned Ed25519 key (4.2). It is
+  the exact-entry subset of chutes-vm-sdk's `vm_verify`, without firmware admission or Google's
+  provenance of the instance. `parseVmListing`, `readVmAttest` and `vmReportData` are exported with
+  it. Its tests run the gate's and chutes-tdx-measure's vectors (copied into
+  `web/test/vm-endpoint/`), and `web/test/vmcrosscheck.test.ts` requires the same outcome as a
+  Python reference built on chutes-vm-sdk's `vm_verify` (a pinned commit, checked out in CI) on
+  every scenario.
+
 ## 0.11.0
 
 ### Added

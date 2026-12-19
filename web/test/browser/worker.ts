@@ -1,6 +1,8 @@
-import { runAll } from "./run.js";
+import { runAll, runVm } from "./run.js";
+
+const vm = () => runVm().catch((error: Error) => ({ error: `${error.name}: ${error.message}` }));
 
 runAll().then(
-  (result) => postMessage({ result }),
-  (error: Error) => postMessage({ workerError: `${error.name}: ${error.message}` }),
+  async (result) => postMessage({ result, vm: await vm() }),
+  async (error: Error) => postMessage({ workerError: `${error.name}: ${error.message}`, vm: await vm() }),
 );

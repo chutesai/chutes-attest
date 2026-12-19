@@ -6,6 +6,8 @@ key is attested, before a page encrypts to it. It runs chutes-attest's inference
 evidence") in TypeScript, with Intel's DCAP quote verification done by dcap-qvl 0.5.3, the release
 the Python verifier pins, compiled to WebAssembly. The two verifiers are tested against each other
 on the same recorded production evidence and the same changes to it (`test/crosscheck.test.ts`).
+It also checks an instance of a bring-your-own Intel TDX VM endpoint ("A TDX VM endpoint" below),
+tested against its Python reference the same way (`test/vmcrosscheck.test.ts`).
 
 ## Use
 
@@ -50,6 +52,86 @@ if (result.verified) {
 `requireWorkloadBinding: true` refuses instances on VM images before 1.6.0. Hopper passes only as a
 whole 8-GPU board (a row of another count of Hopper GPUs never passes), and a GPU must be of the
 model of one of the matched row's GPU types, as in the Python profile.
+
+## A TDX VM endpoint
+
+`verifyVmEndpointInstance` checks an instance of a bring-your-own Intel TDX VM endpoint before a
+page encrypts to the E2E key the endpoint's listing names for it. The wire formats are
+chutes-vm-endpoint-gate's specification (`/attest` and REPORTDATA in 4.1, the signed measurement
+document in 4.2), and the check is the exact-entry subset of chutes-vm-sdk's
+`chutes/endpoint/vm_verify.py`.
+
+```ts
+import { parseVmListing, verifyVmEndpointInstance } from "chutes-attest-web";
+
+// The validator's GET /endpoints/{id}/instances, relayed byte for byte (throws VmEndpointError).
+const listing = parseVmListing(listingBytes, endpointId);
+const nonce = crypto.getRandomValues(new Uint8Array(32));
+// The VM's /attest body for that nonce (64 lower-case hex), relayed byte for byte.
+const attest = await fetchEvidence(instanceId, nonceHex(nonce));
+const result = await verifyVmEndpointInstance(
+  { listing, instanceId, attest, nonce, fetchedAt },
+  { measurementKeys: [PINNED_KEY_B64], machineTypes: ["c3-standard-4"], fetcher, cache },
+);
+if (result.verified) {
+  // encrypt to the listed e2e_pubkey of instanceId until result.validUntil
+}
+```
+
+`measurementKeys` are the Ed25519 public keys of the measurement documents' signer that the page
+pins (base64 of the 32 raw bytes), and `machineTypes` the machine types it allows. The rows, in the
+order that decides the code (the first failing row's code is the answer's):
+
+| Row | What passes | Code when it fails |
+|---|---|---|
+| `listing` | the instance is in the listing; `parseVmListing` reads the listing as `validate_listing` does (at most 4 MiB of strict JSON; `kind` `tdx_vm`; owner, mode, routes and callers; the `vm` block; up to 16 documents in canonical base64 with their sha256; 1 to 16 instances with their GCE ids, zone, 1184-byte E2E key and nonces; `nonce_expires_in`) | `not_listed` (`listing_invalid` when the listing's bytes are refused) |
+| `evidence` | the `/attest` reader rules: at most 65,536 bytes of strict JSON, exactly `quote` and `public_key`, canonical base64, a quote of 1 to 32,768 bytes and a 1184-byte key; the key is the listed `e2e_pubkey` | `attest_invalid`; `not_listed` for another key |
+| `quote` | a TDX quote v4 with DEBUG clear, Intel DCAP over the collateral fetched through `fetcher` under the pinned Intel root, and the TDX policy (TCB status, advisories, TD attributes): the inference profile's I3 | `quote_invalid`, `debug`, `tcb` (no verdict: `unavailable`) |
+| `binding` | REPORTDATA = SHA-512(`"chutes-tdx-endpoint-attest-v1"` ‖ 0x00 ‖ the page's 32-byte nonce ‖ the key) | `binding` |
+| `machine_type` | the listing's `vm.machine_type` is a pinned one | `machine_type` |
+| `measurements` | spec 4.2 steps 1-5 for each listed document under any pinned key (the size; Ed25519 over the exact bytes, nothing parsed before it verifies; strict JSON of exactly `type`, `image_sha256`, `accept`; 1 to 32 entries of either form, none with an all-zero RTMR2; `image_sha256` the listing's `vm.image_sha256`; a document that fails is skipped), then, documents in listing order and entries in document order, the first exact entry of the listing's machine type whose `mrtd`, `rtmr0`, `rtmr1` and `rtmr2` equal the quote's, and `rtmr3` too unless it is null | `measurements_unsigned` (no document verifies), `measurements_unmatched` |
+
+The answer: `verified` (only with `code` `ok`), `code` (one of `ok`, `listing_invalid`,
+`not_listed`, `attest_invalid`, `quote_invalid`, `debug`, `tcb`, `binding`, `machine_type`,
+`measurements_unsigned`, `measurements_unmatched`, `unavailable`, `timeout`; `clock` is in the type
+and never given by this check), `reason` (the rows that failed or could not be decided, one line
+each), `validUntil` (Unix milliseconds: the earliest of the fetch time plus `maxAgeSeconds`, at
+most 900, and the collateral's next update), and `details`: the VM's key as presented, the quote's
+registers, the TCB status and advisory ids, the matched document and entry
+(`{documentIndex, documentSha256, entryIndex, machineType, imageSha256}`), and every row's result.
+It never throws for what the listing, the VM or Intel's service supply; a configuration it cannot
+use (no key or machine type pinned, a nonce that is not 32 bytes, a maximum age above 900 s) is
+`unavailable`. Intel's PCS is asked only for a TDX quote v4 without DEBUG whose evidence reads and
+carries the listed key, and the check makes no other request. Its signatures and hashes are
+WebCrypto's Ed25519, SHA-512 and SHA-256; where WebCrypto has no Ed25519 the answer is `unavailable`.
+
+What this check does not establish:
+
+- **No firmware admission.** A firmware-following entry (`mrtd` `gce-endorsed` with an RTMR0
+  template) never matches here, and an exact entry's MRTD is taken as the document states it.
+  chutes-vm-sdk and the validator also require the MRTD to be a Google-endorsed TDVF build at or
+  above the firmware floor; here that rests on the document's signer, who puts only admitted MRTDs
+  into exact entries.
+- **No Google provenance of the instance** (the SDK's `provider_root` row). The project number,
+  zone and instance id are the listing's, not checked with Google's host registry, and
+  `MR_CONFIG_ID` and `MR_OWNER_CONFIG` are not read.
+- **The page's pins are the trust anchors.** A document counts only under a pinned key; the
+  listing's `measurement_key_sha256` is not relied on (a reason names it when it is not a pinned
+  key's fingerprint). The image is the listing's `vm.image_sha256`, which the signed document must
+  name. The owner, mode, routes and callers are read and returned, not compared with anything.
+
+The tests (`test/vmEndpoint.test.ts`) run the specification's vectors, copied into
+`test/vm-endpoint/` (`SOURCES` names their repositories, commits and sha256): REPORTDATA and the
+`/attest` answers the gate refuses, the 17 document cases and 17 match cases, and the quote layout.
+The passing case uses the vectors' synthetic quote, which binds a known nonce and key and carries the
+vectors' registers but has no Intel signature, so Intel's verifier is a stand-in there (the rest of
+I3 runs). Intel DCAP itself runs on a genuine GCP TDX quote with its stored collateral, served
+through the fetcher as Intel's PCS serves it: its quote row passes, and its binding fails, since its
+REPORTDATA was made for another purpose. `test/vmcrosscheck.test.ts` runs `tools/vm_reference.py`
+(chutes-vm-sdk's `vm_verify` for the listing, the reader rules, REPORTDATA, the documents and the
+match, and chutes-attest's I3 for the quote) and this package on the same scenarios and requires
+the same code, rows, registers, matched entry and expiry; the reference refuses a JSON `null` caller,
+which the SDK's listing reader accepts.
 
 ## The network
 
@@ -115,7 +197,9 @@ dcap-qvl's `rustcrypto` one, which certificate checks try after `ring`'s for the
 ```sh
 npm ci
 npm run typecheck
-npm test            # needs ../.venv (make venv) for the cross-check, and Playwright's Chromium
+npm test            # needs ../.venv (make venv) for the cross-checks, Playwright's Chromium, and
+                    # CHUTES_VM_SDK: a checkout of chutesai/chutes-vm-sdk at the commit
+                    # tools/vm_reference.py pins (the VM endpoint check's reference)
 npm run build       # dist/
 npm run size
 dcap-wasm/build.sh  # rebuild dcap/dcap.wasm (Rust 1.100.1, clang 18)
