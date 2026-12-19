@@ -333,7 +333,7 @@ def check_collateral_signers(collateral, now_secs: int) -> None:
                 ) from None
             if not _valid_at(leaf, now_secs) or not _valid_at(root, now_secs):
                 raise ValueError("a certificate of it is not valid at the judged time")
-        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+        except (ValueError, TypeError, UnsupportedAlgorithm, x509.InvalidVersion) as exc:
             raise TdxQuoteRejected(
                 f"the TDX collateral's {document} is not signed by Intel's TCB Signing "
                 f"certificate under the pinned Intel SGX Root CA: {exc}"

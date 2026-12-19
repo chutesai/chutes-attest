@@ -452,11 +452,12 @@ def check_responder(
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
+    from cryptography import x509
     from cryptography.exceptions import UnsupportedAlgorithm
 
     try:
         digest, key = _spki_sha256(evidence.certificate)
-    except (ValueError, UnsupportedAlgorithm) as exc:
+    except (ValueError, UnsupportedAlgorithm, x509.InvalidVersion) as exc:
         return _failed(
             "I5", f"the evidence certificate's public key cannot be read: {str(exc)[:200]}"
         )

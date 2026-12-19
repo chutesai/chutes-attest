@@ -175,6 +175,47 @@ def _certificate_flipped(entry: dict) -> dict:
     return entry
 
 
+def _relabelled_v2(der: bytes) -> bytes:
+    """``der`` with its X.509 version field set to v2, which cryptography refuses to load
+    (``x509.InvalidVersion``, not a ``ValueError``)."""
+    v3 = bytes.fromhex("a003020102")
+    assert v3 in der
+    return der.replace(v3, bytes.fromhex("a003020101"), 1)
+
+
+def _certificate_v2(entry: dict) -> dict:
+    entry["certificate"] = base64.b64encode(
+        _relabelled_v2(base64.b64decode(entry["certificate"]))
+    ).decode()
+    return entry
+
+
+def _gpu_certificate_v2(entry: dict) -> dict:
+    """GPU 0's certificate chain with its leaf relabelled as v2."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+
+    gpus = (
+        json.loads(entry["gpu_evidence_raw"])
+        if entry.get("gpu_evidence_raw")
+        else entry["gpu_evidence"]
+    )
+    chain = x509.load_pem_x509_certificates(base64.b64decode(gpus[0]["certificate"]))
+    blocks = [c.public_bytes(serialization.Encoding.DER) for c in chain]
+    blocks[0] = _relabelled_v2(blocks[0])
+    pem = b"".join(
+        b"-----BEGIN CERTIFICATE-----\n"
+        + base64.encodebytes(block)
+        + b"-----END CERTIFICATE-----\n"
+        for block in blocks
+    )
+    gpus[0]["certificate"] = base64.b64encode(pem).decode()
+    entry["gpu_evidence"] = gpus
+    if entry.get("gpu_evidence_raw") is not None:
+        entry["gpu_evidence_raw"] = json.dumps(gpus)
+    return entry
+
+
 def _workload_changed(entry: dict) -> dict:
     entry["workload"] = dict(entry["workload"], config_id="00000000-0000-0000-0000-000000000000")
     return entry
@@ -212,6 +253,23 @@ def test_a_one_field_change_is_refused_on_the_unbound_case(unbound, name):
     verdict = vec.verify(unbound, entry=change(unbound.entry()))
     got = {id for id, result in vec.results(verdict).items() if result == checks.FAIL}
     assert (failing - {"I4"} if name == "gpu_evidence" else failing) <= got, verdict.detail
+    assert verdict.verdict == "fail"
+
+
+def test_an_evidence_certificate_of_another_x509_version_fails_i5(case):
+    """A certificate cryptography refuses to load as v2 is a refusal of the certificate (I5,
+    ``responder``), never an exception out of the verifier."""
+    verdict = vec.verify(case, entry=_certificate_v2(case.entry()))
+    assert verdict.checks["I5"].result == checks.FAIL
+    assert verdict.code == "responder"
+    assert verdict.verdict == "fail"
+    assert verdict.checks["I3"].result == checks.PASS
+
+
+def test_a_gpu_certificate_of_another_x509_version_fails_i7(case):
+    verdict = vec.verify(case, entry=_gpu_certificate_v2(case.entry()))
+    assert verdict.checks["I7"].result == checks.FAIL
+    assert "certificate chain" in verdict.checks["I7"].detail
     assert verdict.verdict == "fail"
 
 

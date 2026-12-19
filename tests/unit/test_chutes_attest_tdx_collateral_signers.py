@@ -123,6 +123,15 @@ def _wrong_signers(pki):
             base64.b64encode(unknown_algorithm).decode()
         )
         + kit.pem(pki.root),
+        # The genuine certificate relabelled as X.509 v2, a version cryptography does not load.
+        "a-version-2-certificate": _pem_block(
+            base64.b64encode(
+                kit.der(pki.tcb_signing).replace(
+                    bytes.fromhex("a003020102"), bytes.fromhex("a003020101"), 1
+                )
+            ).decode()
+        )
+        + kit.pem(pki.root),
         # The genuine certificates in any shape but leaf-then-root.
         "leaf-alone": kit.pem(pki.tcb_signing),
         "root-alone": kit.pem(pki.root),
