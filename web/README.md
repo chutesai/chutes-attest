@@ -58,8 +58,9 @@ model of one of the matched row's GPU types, as in the Python profile.
 `verifyVmEndpointInstance` checks an instance of a bring-your-own Intel TDX VM endpoint before a
 page encrypts to the E2E key the endpoint's listing names for it. The wire formats are
 chutes-vm-endpoint-gate's specification (`/attest` and REPORTDATA in 4.1, the signed measurement
-document in 4.2), and the check is the exact-entry subset of chutes-vm-sdk's
-`chutes/endpoint/vm_verify.py`.
+document in 4.2). It matches the quote against the exact entries of the signed measurement
+documents, as chutes-vm-sdk's `chutes/endpoint/vm_verify.py` does; to also check Google's
+provenance of the instance and firmware-following entries, use `vm_verify`.
 
 ```ts
 import { loadDcap, parseVmListing, verifyVmEndpointInstance } from "chutes-attest-web";
@@ -82,13 +83,15 @@ if (result.verified) {
 ```
 
 `measurementKeys` are the Ed25519 public keys of the measurement documents' signer that the page
-pins (base64 of the 32 raw bytes), and `machineTypes` the machine types it allows. `imageSha256s`
-optionally pins the images (the listing's `vm.image_sha256`, lower-case hex): absent, any image a
-pinned key signed a document for passes; an empty list refuses every listing. Documents do not
-expire, so without an image pin, retiring an image means rotating the measurement key. `endpointId`
-is the endpoint the page asked for: the listing must name it, and a listing passed already read must
-have been read for it. The rows, in the order that decides the code (the first failing row's code
-is the answer's):
+pins (base64 of the 32 raw bytes), and `machineTypes` the machine types it allows. The pinned keys
+are the trust anchors: pin the key of a signer that lists only admitted MRTDs in exact entries.
+`imageSha256s` pins the images (the listing's `vm.image_sha256`, lower-case hex): without it, any
+image a pinned key signed a document for passes, and an empty list refuses every listing. Pin the
+images to retire one without rotating the measurement key, since documents carry no expiry.
+`endpointId` is the endpoint the page asked for: the listing must name it, and a listing passed
+already read must have been read for it. The project number, zone, owner, mode, routes and callers
+are returned as the listing gives them, for the page to compare. The rows, in the order that decides
+the code (the first failing row's code is the answer's):
 
 | Row | What passes | Code when it fails |
 |---|---|---|
@@ -101,8 +104,8 @@ is the answer's):
 
 The answer: `verified` (only with `code` `ok`), `code` (one of `ok`, `listing_invalid`,
 `not_listed`, `attest_invalid`, `quote_invalid`, `debug`, `tcb`, `binding`, `machine_type`, `image`,
-`measurements_unsigned`, `measurements_unmatched`, `unavailable`, `timeout`; `clock` is in the type
-and never given by this check), `reason` (the rows that failed or could not be decided, one line
+`measurements_unsigned`, `measurements_unmatched`, `unavailable`, `timeout`), `reason` (the rows
+that failed or could not be decided, one line
 each), `validUntil` (Unix milliseconds: the earliest of the fetch time plus `maxAgeSeconds`, at
 most 900, and the collateral's next update), and `details`: the VM's key as presented, the quote's
 registers, the TCB status and advisory ids, the matched document and entry
@@ -114,37 +117,17 @@ v4 without DEBUG whose evidence reads and carries the listed key, and the check 
 request. Its signatures and hashes are WebCrypto's Ed25519, SHA-512 and SHA-256; where WebCrypto
 has no Ed25519 the answer is `unavailable`.
 
-What this check does not establish:
-
-- **No firmware admission.** A firmware-following entry (`mrtd` `gce-endorsed` with an RTMR0
-  template) never matches here, and an exact entry's MRTD is taken as the document states it.
-  chutes-vm-sdk and the validator also require the MRTD to be a Google-endorsed TDVF build at or
-  above the firmware floor; here that rests on the document's signer, who puts only admitted MRTDs
-  into exact entries.
-- **No Google provenance of the instance** (the SDK's `provider_root` row). The project number,
-  zone and instance id are the listing's, not checked with Google's host registry, and
-  `MR_CONFIG_ID` and `MR_OWNER_CONFIG` are not read.
-- **The page's pins are the trust anchors.** A document counts only under a pinned key; the
-  listing's `measurement_key_sha256` is not relied on (a reason names it when it is not a pinned
-  key's fingerprint). Without an image pin, the image is the listing's `vm.image_sha256`, which the
-  signed document must name. The owner, mode, routes and callers are read and returned, not
-  compared with anything.
-
 The tests (`test/vmEndpoint.test.ts`) run the specification's vectors, copied into
-`test/vm-endpoint/` (`SOURCES` names their repositories, commits and sha256): REPORTDATA and the
-`/attest` answers the gate refuses, the 17 document cases and 17 match cases, and the quote layout.
-The passing case uses the vectors' synthetic quote, which binds a known nonce and key and carries the
-vectors' registers but has no Intel signature, so Intel's verifier is a stand-in there (the rest of
-I3 runs). Intel DCAP itself runs on a genuine GCP TDX quote with its stored collateral, served
-through the fetcher as Intel's PCS serves it: its quote row passes, and its binding fails, since its
-REPORTDATA was made for another purpose. `test/vmcrosscheck.test.ts` runs `tools/vm_reference.py`
-(chutes-vm-sdk's `vm_verify` for the listing, the reader rules, REPORTDATA, the documents and the
-match, and chutes-attest's I3 for the quote) and this package on the same scenarios and requires
-the same code, rows, registers, matched entry and expiry; the reference refuses a JSON `null` caller,
-which the SDK's listing reader accepts. Where the two compositions are comparable, the SDK's own
-`vm_verify.evaluate` also runs on each scenario (an admission that admits exact entries only,
-Google's provenance stubbed), and its quote, binding and measurements rows must agree with this
-check's.
+`test/vm-endpoint/` (`SOURCES` names their repositories, commits and sha256): REPORTDATA, the
+`/attest` answers the gate refuses, the 17 document cases, the 17 match cases and the quote layout.
+The passing case uses the vectors' synthetic quote, which binds a known nonce and key, with a
+stand-in for Intel's signature check; Intel DCAP runs on a genuine GCP TDX quote with its stored
+collateral, served through the fetcher as Intel's PCS serves it. `test/vmcrosscheck.test.ts` runs
+`tools/vm_reference.py` (chutes-vm-sdk's `vm_verify` for the listing, the reader rules, REPORTDATA,
+the documents and the match, and chutes-attest's I3 for the quote) and this package on the same
+scenarios, and requires the same code, rows, registers, matched entry and expiry. Where the two
+compositions are comparable, the SDK's own `vm_verify.evaluate` runs on each scenario too, and its
+quote, binding and measurements rows must agree with this check's.
 
 ## The network
 
