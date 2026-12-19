@@ -69,7 +69,7 @@ Releases before 0.11.0 are described in their GitHub release notes.
     whose `ueid` or `hwmodel` do not name their GPU; an NVIDIA signing certificate no longer valid
     at the time of the answer;
   - receipt mode: rows or served pins with fields no signed payload covers; an SNP row whose VMPL
-    or ID-key digest differ from the signed launch contract, or that names a nonzero VMPL no signed
+    or ID-key digest differs from the signed launch contract, or that names a nonzero VMPL no signed
     payload covers; a statement event log under a pin that names no runtime-event protocol;
   - manifests with unknown keys in their measurement blocks; an explicit `tee_type` that
     contradicts the manifest.
