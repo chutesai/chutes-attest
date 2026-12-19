@@ -1,0 +1,40 @@
+# Intel DCAP quote verification for the browser: dcap-qvl 0.5.3 (the release chutes-attest pins
+# for Python) compiled to wasm32-unknown-unknown with a plain C ABI and no imports. See README.md.
+[package]
+name = "chutes-attest-dcap-wasm"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# Exactly the release chutes-attest's Python verifier runs (chutes_attest/tdx_verify.py refuses any
+# other). "ring" selects dcap-qvl's RingConfig, the DefaultConfig of its Python wheel; "std" its
+# serde_json collateral parser; "default-x509" its audited certificate parser. Collateral fetching
+# ("report") is left out: the TypeScript package fetches through the caller's fetcher.
+dcap-qvl = { version = "=0.5.3", default-features = false, features = ["std", "ring", "default-x509"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", default-features = false, features = ["derive"] }
+# Quote decoding for the collateral plan, as dcap-qvl's CollateralClient::fetch decodes it.
+scale = { package = "parity-scale-codec", version = "3", default-features = false }
+hex = { version = "0.4", default-features = false, features = ["alloc"] }
+# The collateral helpers mirror dcap-qvl's own CollateralClient::fetch with the crates it uses
+# (src/collateral.rs: PEM chains and URL-encoded issuer chain headers).
+pem = { version = "3", default-features = false, features = ["std"] }
+urlencoding = "2"
+# ring links getrandom; quote verification never asks for randomness. "custom" lets src/lib.rs
+# register a source that always fails, so the module imports nothing from its host.
+getrandom = { version = "0.2", default-features = false, features = ["custom"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+debug = false
+strip = "symbols"
+incremental = false

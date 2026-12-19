@@ -315,6 +315,16 @@ Limits:
   pod's verdict covers its own GPU, not the VM's other GPUs or the other pods sharing the VM.
 - Intel TDX only: evidence of any other TEE type is refused (request it with `include_amd=false`).
 
+## In the browser
+
+`web/` is the same profile for a web page: a TypeScript package (`chutes-attest-web`) that
+verifies an instance's evidence in the browser before the page encrypts to its key, with Intel
+DCAP done by dcap-qvl 0.5.3 compiled to WebAssembly and every request (Intel's collateral,
+NVIDIA's verdict) made through a fetcher the page supplies. It answers with the `e2e-verifier`
+codes and a level, `strong` (VM image 1.6.0 or later, workload bound and image digest pinned) or
+`vm`. Its tests run both verifiers on the recorded evidence and every change the Python tests make,
+and require the same verdicts. See `web/README.md`.
+
 ## e2e-verifier
 
 `chutes-attest e2e-verifier` runs the inference-evidence checks as a local sidecar for an E2E
@@ -429,7 +439,8 @@ make test
 ```
 
 builds a virtual environment from the hash-locked `requirements-test.txt`, installs the package
-and runs the suite; a skipped test fails the run. See `BUILD.md`.
+and runs the suite; a skipped test fails the run. See `BUILD.md`. The browser package's build and
+tests are in `web/README.md`.
 
 ## Layout
 
@@ -440,11 +451,14 @@ and runs the suite; a skipped test fails the run. See `BUILD.md`.
 | `tests/assets/` | real evidence: TDX quotes and Intel collateral, SEV-SNP reports, AMD and Google certificates; `inference/`: inference instances' evidence with Intel collateral and NVIDIA answers |
 | `tests/vectors/` | TDX and SEV-SNP policy vectors, pinned by sha256 |
 | `tests/fixtures/` | deterministic synthetic evidence builders |
+| `web/` | the browser verifier: `src/` (TypeScript), `dcap-wasm/` (dcap-qvl to WebAssembly), `dcap/dcap.wasm` (its pinned build), `test/` |
 
 ## Licence
 
 [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0) (`LICENSE`): any use,
 including commercial, except providing a product that competes with Chutes.
-`chutes_attest/inference_evidence/` is under the MIT License (`NOTICE`). The certificates,
+`chutes_attest/inference_evidence/` and its TypeScript port in `web/` are under the MIT License
+(`NOTICE`); `web/dcap/dcap.wasm` is compiled from dcap-qvl (MIT) and the crates its `Cargo.lock`
+names, each under its own licence (`NOTICE`). The certificates,
 collateral and attestation answers published by Intel, AMD, Google and NVIDIA that it pins or
 tests with are theirs (`NOTICE`).
