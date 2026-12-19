@@ -25,9 +25,9 @@ and asks only when ``nvidia_may_be_asked`` says so (I1-I6 pass), then computes i
 answer. The verdict is ``pass`` when every check passes or is ``not_applicable``,
 ``fail`` when any fails, else ``unavailable``.
 Only ``pass`` admits an instance (fail closed). ``InferenceVerdict.code`` names the first failing
-check by a stable code (``CODES``); an ``unavailable`` verdict's code is ``clock`` when NVIDIA's
-answer could not be judged because the local clock is behind NVIDIA's (fix the clock, then
-retry), else ``unavailable``.
+check by a stable code (``CODES``); an ``unavailable`` verdict's code is ``clock`` when the only
+undecided check is I7, whose NVIDIA answer could not be judged because the local clock is behind
+NVIDIA's (set the clock, then retry), else ``unavailable``.
 
 What a pass proves: the key was bound, for the caller's nonce, into a quote by the attestation
 service of a TD on genuine, up-to-date Intel TDX hardware, running a VM image whose measurements
@@ -820,7 +820,7 @@ def _verdict(checks: Dict[str, Check]) -> Tuple[str, str, str]:
     if failing:
         verdict, named, code = "fail", failing, failing[0].code or _FAIL_CODES[failing[0].id]
     elif open_:
-        clock = any(c.code == "clock" for c in open_)
+        clock = all(c.code == "clock" for c in open_)
         verdict, named, code = "unavailable", open_, "clock" if clock else "unavailable"
     else:
         skipped = [id for id in CHECKS if checks[id].result == NOT_APPLICABLE]

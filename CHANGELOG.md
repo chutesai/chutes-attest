@@ -9,23 +9,27 @@ Releases before 0.11.0 are described in their GitHub release notes.
 - **`web/`: chutes-attest-web** (#9). The inference-evidence profile as a TypeScript package for a
   web page: Intel DCAP by dcap-qvl 0.5.3 compiled to WebAssembly, every request made through a
   fetcher the page supplies, the `e2e-verifier` codes and a level (`strong` or `vm`). Its tests run
-  the Python profile and the package on the recorded evidence and every change the Python tests
-  make, and require the same verdicts (`web/tools/reference.py`, `web/test/crosscheck.test.ts`).
+  the Python profile and the package on the recorded evidence, the Python tests' one-field changes
+  and the scenarios of `web/tools/reference.py`, and require the same verdicts
+  (`web/test/crosscheck.test.ts`). The package's own version is 0.1.0.
 - **What NVIDIA's verdict covers** (#10): `InferenceVerdict.gpu_attested`, the record's
   `gpu_attested`, the `e2e-verifier` answer's `gpu` and the web answer's `details.gpu` are
   `{attested, of, mode, one_gpu}`: n GPUs attested of the matched measurement row's N (1 of 8 for
-  a pod on one GPU of a shared VM), under the rule `mode`. Null unless the GPU check passed.
+  a pod on one GPU of a shared VM), under the rule `mode`. In the verdict and its record it is
+  null unless I7 passed; in the sidecar and web answers, unless the whole verdict passed.
 - **`checks.nvidia_may_be_asked`** (#10): whether a caller may ask NVIDIA, given the verdict
   computed without an answer (I1-I6 pass). The `e2e-verifier` sidecar and the web package ask
   NVIDIA only then.
 - **Code `clock`** (#11): no decision because NVIDIA's answer is dated after the local clock by
-  more than 60 s. The verdict, the sidecar answer and the web answer name it, so a client can ask
-  for the clock to be set instead of reporting an attestation failure.
+  more than 60 s, and nothing else is undecided or refused. The verdict, the sidecar answer and
+  the web answer name it, so a client can ask for the clock to be set instead of reporting an
+  attestation failure.
 
 ### Changed
 
-- **X.509 versions** (#8): a certificate of an X.509 version other than v1 or v3 is a refusal of
-  the check that reads it, never an exception.
+- **X.509 versions** (#8): a certificate of an X.509 version other than v1 or v3 is a refusal, not
+  an exception, in I5 (the evidence certificate), I7 (the GPU certificate chains and NVIDIA's key
+  set) and the TDX collateral signer rule.
 - **Receipt mode** (#10):
   - an `expected_measurements` row may carry only the fields a signed payload covers
     (`receipt.RECEIPT_PIN_KEYS`); `verify_receipt` refuses any other key, and
@@ -59,8 +63,16 @@ Releases before 0.11.0 are described in their GitHub release notes.
 
 ### Verdicts that can change
 
-- Refused where 0.10.0 passed: Hopper instances on a row of other than 8 GPUs; GPUs of another
-  model than the row's types; receipt rows or served pins with fields no signed payload covers;
-  a statement event log under a pin that names no runtime-event protocol; manifests with unknown
-  keys in their measurement blocks; an explicit `tee_type` that contradicts the manifest.
+- Refused where 0.10.0 passed:
+  - inference profile: Hopper instances on a row of other than 8 GPUs, or whose 8 GPUs do not all
+    sign links to the same 4 NVSwitches; GPUs of another model than the row's types; NVIDIA tokens
+    whose `ueid` or `hwmodel` do not name their GPU; an NVIDIA signing certificate no longer valid
+    at the time of the answer;
+  - receipt mode: rows or served pins with fields no signed payload covers; an SNP row whose VMPL
+    or ID-key digest differ from the signed launch contract, or that names a nonzero VMPL no signed
+    payload covers; a statement event log under a pin that names no runtime-event protocol;
+  - manifests with unknown keys in their measurement blocks; an explicit `tee_type` that
+    contradicts the manifest.
 - No decision (`clock`) where 0.10.0 passed: a clock more than 60 s behind NVIDIA's.
+- Either way: the module-identity fallback reads a TDX v5 quote's QE ISVSVN at the v5 offsets
+  (0.10.0 read v4 offsets).

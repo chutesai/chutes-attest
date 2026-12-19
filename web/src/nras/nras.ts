@@ -299,10 +299,12 @@ export function gpuModelRefusal(gpuEvidence: JsonObject[], gpuTypes: string[]): 
 }
 
 /** ``time_refusal``: ``[result, why]`` when NVIDIA's verified tokens were not valid at ``at`` (Unix
- * seconds), or null. Not yet valid (the local clock is behind NVIDIA's) is ``unavailable``; no
- * longer valid, or a malformed time, is ``fail``. */
+ * seconds), or null. No longer valid, or a malformed time, is ``fail``; otherwise not yet valid
+ * (the local clock is behind NVIDIA's) is ``unavailable``. Every token and certificate is read, so
+ * a ``fail`` is never hidden by an ``unavailable``. */
 export function timeRefusal(tokens: string[], jwks: JsonValue, kids: string[], at: number): ["fail" | "unavailable", string] | null {
   const limit = BigInt(at) + BigInt(CLOCK_SKEW_SECONDS);
+  let behind: string | null = null;
   for (const token of tokens) {
     const claims = tokenClaims(token);
     for (const name of ["iat", "nbf"]) {
@@ -310,7 +312,7 @@ export function timeRefusal(tokens: string[], jwks: JsonValue, kids: string[], a
       if (name === "nbf" && (value === undefined || value === null)) continue;
       const integral = typeof value === "bigint" ? value : typeof value === "number" && Number.isInteger(value) ? BigInt(value) : null;
       if (integral === null) return ["fail", `an NRAS token's ${name} is not an integer`];
-      if (integral > limit) return ["unavailable", `an NRAS token's ${name} is after the time of its answer: the local clock is behind NVIDIA's`];
+      if (integral > limit && behind === null) behind = `an NRAS token's ${name} is after the time of its answer: the local clock is behind NVIDIA's`;
     }
   }
   for (const kid of kids) {
@@ -324,11 +326,13 @@ export function timeRefusal(tokens: string[], jwks: JsonValue, kids: string[], a
     for (let position = 0; position < certificates.length; position++) {
       const certificate = certificates[position]!;
       const where = `x5c[${position}] of NRAS key ${JSON.stringify(kid).slice(0, 40)}`;
-      if (at < certificate.notBefore - CLOCK_SKEW_SECONDS) return ["unavailable", `${where} is not yet valid at the time of the answer: the local clock is behind NVIDIA's`];
       if (at > certificate.notAfter + CLOCK_SKEW_SECONDS) return ["fail", `${where} is no longer valid at the time of the answer`];
+      if (at < certificate.notBefore - CLOCK_SKEW_SECONDS && behind === null) {
+        behind = `${where} is not yet valid at the time of the answer: the local clock is behind NVIDIA's`;
+      }
     }
   }
-  return null;
+  return behind === null ? null : ["unavailable", behind];
 }
 
 /** ``device_binding_refusal``: why a GPU's verified token does not name that GPU (``ueid`` its
@@ -541,7 +545,10 @@ export async function appraise(
       }
     }
     const refusedTime = timeRefusal([overall, ...[...detached.keys()].sort().map((name) => detached.get(name)!)], answer.keys.document, appraisal.kids, answer.answeredAt);
-    if (refusedTime !== null) throw new Refused(refusedTime[0], refusedTime[1], refusedTime[0] === "unavailable");
+    if (refusedTime !== null && refusedTime[0] === "fail") throw new Refused(refusedTime[0], refusedTime[1]);
+    // A clock behind NVIDIA's gives no verdict, but only once every later rule passed: a decided
+    // failure is never reported as a clock to set.
+    const clockBehind = refusedTime !== null ? refusedTime[1] : null;
     const refusedBinding = deviceBindingRefusal(
       appraisal.devices.map((device) => device.claims),
       identities,
@@ -564,6 +571,7 @@ export async function appraise(
     }
     const refusedFabric = mode === PPCIE_PER_GPU_MODE ? hopperFabricRefusal(parsed) : null;
     if (refusedFabric !== null) throw new Refused("fail", refusedFabric);
+    if (clockBehind !== null) throw new Refused("unavailable", clockBehind, true);
   } catch (error) {
     if (error instanceof Refused) return verdict(error.result, error.detail, error.clockBehind);
     throw error;

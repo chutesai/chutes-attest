@@ -455,7 +455,7 @@ function decide(checks: Record<CheckId, Check>): [InferenceVerdict["verdict"], s
   if (failing.length) {
     [verdict, named, code] = ["fail", failing, failing[0]!.code ?? FAIL_CODES[failing[0]!.id]];
   } else if (open.length) {
-    [verdict, named, code] = ["unavailable", open, open.some((c) => c.code === "clock") ? "clock" : "unavailable"];
+    [verdict, named, code] = ["unavailable", open, open.every((c) => c.code === "clock") ? "clock" : "unavailable"];
   } else {
     const skipped = CHECKS.filter((id) => checks[id].result === NOT_APPLICABLE);
     let text = CHECKS.filter((id) => !skipped.includes(id)).join(", ") + " pass";

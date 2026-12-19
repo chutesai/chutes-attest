@@ -943,3 +943,40 @@ def test_nvidia_is_asked_only_after_the_tds_own_checks_pass(case):
         assert not checks.nvidia_may_be_asked(verdict), verdict.detail
     # With an answer the question no longer arises.
     assert not checks.nvidia_may_be_asked(vec.verify(case))
+
+
+def _fake_token(claims: dict) -> str:
+    """A token text whose claims ``nras.time_refusal`` reads (it reads verified tokens again, so
+    no signature is checked there)."""
+    payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"e30.{payload}.sig"
+
+
+def test_a_decided_failure_is_never_reported_as_the_clock(monkeypatch, bound):
+    """A clock behind NVIDIA's gives ``clock`` only when nothing else is decided: a malformed time
+    after a future one is ``fail``; a later GPU rule that fails is ``fail``; another undecided
+    check keeps the verdict's code ``unavailable``."""
+    from chutes_attest.inference_evidence import nras
+    from chutes_attest.inference_evidence.nvattest import spdm
+
+    keys = json.loads(bound.jwks)
+    future, malformed = _fake_token({"iat": 4_000_000_000}), _fake_token({"iat": "soon"})
+    assert nras.time_refusal([future], keys, [], 0)[0] == "unavailable"
+    assert nras.time_refusal([future, malformed], keys, [], 0)[0] == "fail"
+    early = vec.gpu_answer(bound, answered_at=vec.gpu_answer(bound).answered_at - 180)
+    gpus = bound.entry()["gpu_evidence"]
+    assert nras.appraise(gpus, bound.n.hex(), early, expected_gpu_count=8).clock_behind
+    original = spdm.parse_gpu_report
+
+    def other_fabric(report):
+        parsed = original(report)
+        return parsed.__class__(**{**parsed.__dict__, "switch_pdis": ()})
+
+    monkeypatch.setattr(spdm, "parse_gpu_report", other_fabric)
+    verdict = nras.appraise(gpus, bound.n.hex(), early, expected_gpu_count=8)
+    assert verdict.result == "fail" and not verdict.clock_behind
+    assert "same 4 NVSwitches" in verdict.detail
+    monkeypatch.setattr(spdm, "parse_gpu_report", original)
+    mixed = vec.verify(bound, gpu=early, config_id=None)
+    assert mixed.checks["I7"].code == "clock" and mixed.checks["P8"].result == checks.UNPROVEN
+    assert mixed.verdict == "unavailable" and mixed.code == "unavailable"
