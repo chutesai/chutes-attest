@@ -96,6 +96,11 @@ Python verifier does: collateral freshness, the TCB Signing certificate rule for
 signers, the module-identity TCB fallback for dcap-qvl 0.5.3's one known error, and the policy
 checks.
 
+`THIRD_PARTY_LICENSES` (in the package and in `dist/`) carries the licence texts, copyright lines
+and authors of every crate compiled into the module and of the Rust standard library. It is
+generated from `dcap-wasm/Cargo.lock` by cargo-about 0.9.3 (`dcap-wasm/licenses.sh`), and CI
+regenerates it and requires the same bytes.
+
 How the module differs from the Python wheel's build: it has no collateral fetching (dcap-qvl's
 `report` feature; the same request and assembly code runs split around the page's fetcher,
 `src/tdx/collateral.ts`), and it has only the `ring` crypto backend, where the wheel also carries
@@ -110,4 +115,6 @@ npm test            # needs ../.venv (make venv) for the cross-check, and Playwr
 npm run build       # dist/
 npm run size
 dcap-wasm/build.sh  # rebuild dcap/dcap.wasm (Rust 1.100.1, clang 18)
+dcap-wasm/licenses.sh  # regenerate THIRD_PARTY_LICENSES (cargo-about 0.9.3, after build.sh)
+npm run pack-check  # the tarball carries the module, the licences and THIRD_PARTY_LICENSES
 ```

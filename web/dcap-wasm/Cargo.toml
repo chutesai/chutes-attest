@@ -4,7 +4,7 @@
 name = "chutes-attest-dcap-wasm"
 version = "0.1.0"
 edition = "2021"
-license = "MIT"
+license = "LicenseRef-PolyForm-Shield-1.0.0"
 publish = false
 
 [lib]

@@ -1,7 +1,8 @@
 # The test suite on CPython 3.12 from the hash-locked requirements; a skipped test fails the job.
 # The browser package (web/): its WebAssembly module rebuilt from source and compared with the
-# committed one, its tests (with the Python verifier as the cross-check's reference, and Chromium
-# for the Content-Security-Policy test), its build and its size.
+# committed one, its third-party licence file regenerated from the lock file (cargo-about, pinned
+# by sha256) and compared, its tests (with the Python verifier as the cross-check's reference,
+# and Chromium for the Content-Security-Policy test), its build, its size and its tarball.
 # Actions are pinned by commit: 11bd7190... is actions/checkout's tag v4.2.2, 8fccf151... is
 # actions/setup-node's tag v7.2.0 (git ls-remote https://github.com/actions/<name> refs/tags/<tag>).
 name: ci
@@ -31,6 +32,12 @@ jobs:
           rustup toolchain install 1.100.1 --profile minimal --target wasm32-unknown-unknown
           clang-18 --version
           web/dcap-wasm/build.sh --check
+      - name: THIRD_PARTY_LICENSES is what Cargo.lock's crates give
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/cargo-about.tar.gz" https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          echo "3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  $RUNNER_TEMP/cargo-about.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/cargo-about.tar.gz" -C "$RUNNER_TEMP"
+          CARGO_ABOUT="$RUNNER_TEMP/cargo-about-0.9.3-x86_64-unknown-linux-musl/cargo-about" web/dcap-wasm/licenses.sh --check
       - name: Python reference for the cross-check
         run: make venv PYTHON=python3
       - run: npm ci
@@ -43,5 +50,5 @@ jobs:
         working-directory: web
       - run: npm test
         working-directory: web
-      - run: npm run build && npm run size
+      - run: npm run build && npm run size && npm run pack-check
         working-directory: web

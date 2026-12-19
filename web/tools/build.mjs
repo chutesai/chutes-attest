@@ -16,5 +16,6 @@ if (!pin.includes(`"${digest}"`)) throw new Error(`dcap/dcap.wasm is ${digest}, 
 copyFileSync(`${web}dcap/dcap.wasm`, `${dist}/dcap.wasm`);
 copyFileSync(`${web}../LICENSE`, `${dist}/LICENSE`);
 copyFileSync(`${web}../NOTICE`, `${dist}/NOTICE`);
+copyFileSync(`${web}THIRD_PARTY_LICENSES`, `${dist}/THIRD_PARTY_LICENSES`);
 if (!existsSync(`${dist}/index.js`)) throw new Error("the build wrote no dist/index.js");
 console.log(`dist/ written; dcap.wasm ${digest}`);

@@ -24,10 +24,10 @@ web/src/ (except web/src/tdx/)
 
 web/dcap-wasm/, web/dcap/dcap.wasm
     dcap.wasm is compiled from dcap-qvl 0.5.3 (https://github.com/Phala-Network/dcap-qvl, MIT
-    License, Copyright Kevin Wang) and the crates web/dcap-wasm/Cargo.lock names, each under the
-    licence its manifest states (MIT, Apache-2.0, ISC, BSD-2-Clause, Zlib, Unlicense or
-    Unicode-3.0; ring: Apache-2.0 AND ISC). web/dcap-wasm/src/lib.rs is covered by the licence
-    above.
+    License), the crates web/dcap-wasm/Cargo.lock pins for it and the Rust standard library.
+    Their licence texts, copyright lines and authors are in web/THIRD_PARTY_LICENSES (generated
+    from the lock file; included in the npm package). web/dcap-wasm/src/lib.rs is covered by the
+    licence above.
 
 chutes_attest/intel_root.py
     The Intel SGX Provisioning Certification Root CA certificate, published by Intel.

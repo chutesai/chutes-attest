@@ -65,6 +65,20 @@ describe("the trust roots and the policy", () => {
   });
 });
 
+describe("the third-party licences", () => {
+  it("name every crate dcap-qvl brings into the module, with their texts, and ship in the package", () => {
+    const text = readFileSync(`${WEB}THIRD_PARTY_LICENSES`, "utf8");
+    for (const crate of ["dcap-qvl 0.5.3", "ring 0.17.14", "dcap-qvl-webpki 0.103.4+dcap.1", "serde_json 1.0.149", "x509-cert 0.2.5"]) {
+      expect(text).toContain(`  - ${crate} `);
+    }
+    expect(text).toContain("Permission is hereby granted");
+    expect(text).toContain("Apache License");
+    expect(text).toContain("The Rust standard library");
+    const manifest = JSON.parse(readFileSync(`${WEB}package.json`, "utf8"));
+    expect(manifest.files).toContain("THIRD_PARTY_LICENSES");
+  });
+});
+
 describe("the sources", () => {
   it("open no connection and evaluate no code of their own", () => {
     for (const path of sources(`${WEB}src`)) {

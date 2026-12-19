@@ -16,7 +16,8 @@
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "THIRD_PARTY_LICENSES"
   ],
   "engines": {
     "node": ">=22"
@@ -25,7 +26,8 @@
     "build": "node tools/build.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "size": "node tools/size.mjs"
+    "size": "node tools/size.mjs",
+    "pack-check": "node tools/pack-check.mjs"
   },
   "devDependencies": {
     "@types/node": "24.19.5",
