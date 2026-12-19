@@ -61,7 +61,7 @@ Limits:
 chutes-attest is not published on PyPI. Install a release tag of this repository:
 
 ```
-git clone --branch v0.10.0 https://github.com/chutesai/chutes-attest
+git clone --branch v0.11.0 https://github.com/chutesai/chutes-attest
 pip install ./chutes-attest
 ```
 
@@ -393,8 +393,10 @@ HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
   or the reason it is not: `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`,
   `key_binding`, `responder`, `gpu`, `workload` (the evidence was refused by that check),
   `unavailable` (no decision: evidence, collateral, the measurement list or NVIDIA's answer
-  could not be had, or the sidecar is busy), `timeout`, `not_served` (`--chute-id` names another
-  chute) or `refused` (evidence-v2: the trust policy refused it). `reason` is text for logs.
+  could not be had, or the sidecar is busy), `clock` (no decision, and the only cause: NVIDIA's
+  answer is dated after this host's clock by more than 60 s; set the clock and retry),
+  `timeout`, `not_served` (`--chute-id` names another chute) or `refused` (evidence-v2: the trust
+  policy refused it). `reason` is text for logs.
 - A malformed request answers 400 (`bad_request`), another path 404 (`not_found`), another method
   405 (`method_not_allowed`), with the same body and `verified` false.
 

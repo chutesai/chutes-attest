@@ -379,6 +379,13 @@ def scenarios():
         lambda c: vec.verify(c, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 180)),
     )
     add(
+        "nvidia_answer_before_its_tokens_no_config",
+        bound,
+        lambda c: vec.verify(
+            c, config_id=None, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 180)
+        ),
+    )
+    add(
         "nvidia_answer_within_the_skew",
         every,
         lambda c: vec.verify(c, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 60)),

@@ -1005,3 +1005,15 @@ def test_an_answer_is_kept_per_caller():
     assert asyncio.run(run()) == [False, True, False, False, True]
     assert stub.calls == 3
     assert all("cpk_caller" not in repr(slot) for slot in verifier._entries)
+
+
+def test_a_clock_behind_nvidias_answers_clock(monkeypatch):
+    """The sidecar's clock reads more than the allowed skew before NVIDIA's answer was issued:
+    no verdict, code ``clock``."""
+    case = vec.load("h200-1.6.0")
+    verifier, clock = _setup(monkeypatch, case, Api(case))
+    clock.now = vec.iso(case.meta["nras_answered_at"]) - dt.timedelta(seconds=nras.CLOCK_SKEW_SECONDS + 60)
+    answer, _ = asyncio.run(verifier.verify(_request(case)))
+    assert not answer.verified and answer.code == "clock"
+    assert "the local clock is behind NVIDIA's" in answer.reason
+    assert "clock" in ev.CODES

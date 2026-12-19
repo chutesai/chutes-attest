@@ -42,7 +42,7 @@ if (result.verified) {
 |---|---|
 | `verified` | true only with `code` `ok`: encrypt to the key, and only until `validUntil` |
 | `level` | `strong`: VM image 1.6.0 or later, the key bound with the workload (chute, launch config and image digest, pinned to the listed version's digest); `vm`: the key is bound to an attested VM (an image before 1.6.0, or a bound quote checked without an image-digest list); null when not verified |
-| `code` | the `e2e-verifier` sidecar's codes: `ok`, `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`, `key_binding`, `responder`, `gpu`, `workload`, `unavailable`, `timeout` |
+| `code` | the `e2e-verifier` sidecar's codes: `ok`, `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`, `key_binding`, `responder`, `gpu`, `workload`, `unavailable`, `timeout`, and `clock`: no decision, and the only cause is that NVIDIA's answer is dated after the device's clock by more than 60 s (ask the user to set the clock, then retry) |
 | `reason` | the checks that failed or could not be decided, one line each |
 | `validUntil` | the earliest of the verdict time plus `maxAge` (900 s), the collateral's next update and the expiry of NVIDIA's token |
 | `details` | layout, matched measurement row, GPU mode and what its check does not cover, `gpu` (on a pass: `{attested, of, mode, one_gpu}`, n GPUs attested of the row's N, 1 of 8 for a pod on one GPU of a shared VM), workload, TCB status, every check's result, and the verdict record of the Python profile |

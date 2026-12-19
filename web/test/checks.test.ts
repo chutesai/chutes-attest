@@ -519,6 +519,15 @@ describe("the GPUs' model, board and answer (as chutes_attest/inference_evidence
     const early = await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS - 60 }) });
     expect([early.checks.I7.result, early.verdict]).toEqual(["unproven", "unavailable"]);
     expect(early.checks.I7.detail).toContain("the local clock is behind NVIDIA's");
+    expect([early.checks.I7.code, early.code, early.gpu?.clockBehind]).toEqual(["clock", "clock", true]);
+    expect((await vec.verify(c, { gpu: null })).code).toBe("unavailable");
+    // Another undecided check keeps the verdict's code unavailable.
+    const mixed = await vec.verify(c, { configId: null, gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS - 60 }) });
+    expect([mixed.checks.I7.code, mixed.checks.P8.result, mixed.code]).toEqual(["clock", "unproven", "unavailable"]);
+    // A malformed time is a failure even after a future one.
+    const fake = (claims: Record<string, unknown>) => `e30.${b64encode(utf8Encode(JSON.stringify(claims))).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_")}.sig`;
+    expect(timeRefusal([fake({ iat: 4_000_000_000 })], parse("{\"keys\": []}"), [], 0)?.[0]).toBe("unavailable");
+    expect(timeRefusal([fake({ iat: 4_000_000_000 }), fake({ iat: "soon" })], parse("{\"keys\": []}"), [], 0)?.[0]).toBe("fail");
     expect((await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS }) })).checks.I7.result).toBe("pass");
     const answer = parse(new TextDecoder().decode(c.nrasAnswer)) as JsonValue[];
     const tokens = [(answer[0] as string[])[1]!, ...((answer[1] as JsonObject).values() as Iterable<string>)];

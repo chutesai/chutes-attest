@@ -410,7 +410,9 @@ class GpuVerdict:
     answer was appraised at all (False: no answer, no key set, or input refused before);
     ``mode`` the rule the GPUs' architecture takes (None: evidence refused before the rule was
     chosen, or an architecture without a rule); ``one_gpu`` whether step 6 applied ``nvle``'s
-    one-GPU form (``SINGLE_GPU_RULES``)."""
+    one-GPU form (``SINGLE_GPU_RULES``); ``clock_behind`` whether the verdict is ``unavailable``
+    because a token or signing certificate was not yet valid at the time of the answer (the local
+    clock is behind NVIDIA's)."""
 
     result: str
     detail: str
@@ -425,6 +427,7 @@ class GpuVerdict:
     appraised: bool
     mode: str | None = None
     one_gpu: bool = False
+    clock_behind: bool = False
 
     @property
     def label(self) -> str:
@@ -480,10 +483,11 @@ class GpuVerdict:
 
 
 class _Refused(Exception):
-    def __init__(self, result: str, detail: str) -> None:
+    def __init__(self, result: str, detail: str, *, clock_behind: bool = False) -> None:
         super().__init__(detail)
         self.result = result
         self.detail = detail
+        self.clock_behind = clock_behind
 
 
 # What nv-attest's code may raise on bytes it cannot read, besides its own refusals.
@@ -599,11 +603,13 @@ def time_refusal(
     """``(result, why)`` when NVIDIA's verified tokens were not valid at ``at`` (the recorded time
     of the answer, in Unix seconds), or None. Each token's ``iat`` and its ``nbf`` (when it has
     one) must be no later than ``at``, and every certificate of each signing key's ``x5c`` valid at
-    ``at``, each within ``CLOCK_SKEW_SECONDS``. A token or certificate not yet valid at ``at`` is
-    ``unavailable`` (the local clock is behind NVIDIA's: no verdict); a certificate no longer
-    valid, or a malformed time, is ``fail``. (The token verification itself checks the
+    ``at``, each within ``CLOCK_SKEW_SECONDS``. A certificate no longer valid, or a malformed time,
+    is ``fail``; otherwise a token or certificate not yet valid at ``at`` is ``unavailable`` (the
+    local clock is behind NVIDIA's: no verdict). Every token and certificate is read, so a
+    ``fail`` is never hidden by an ``unavailable``. (The token verification itself checks the
     certificates at the token's own ``iat``.)"""
     jwks_module = _nvattest()[1]
+    behind: str | None = None
     for token in tokens:
         claims = _token_claims(token)
         for name in ("iat", "nbf"):
@@ -612,11 +618,10 @@ def time_refusal(
                 continue
             if type(value) is not int:
                 return "fail", f"an NRAS token's {name} is not an integer"
-            if value > at + CLOCK_SKEW_SECONDS:
-                return (
-                    "unavailable",
+            if value > at + CLOCK_SKEW_SECONDS and behind is None:
+                behind = (
                     f"an NRAS token's {name} is after the time of its answer: the local clock is "
-                    "behind NVIDIA's",
+                    "behind NVIDIA's"
                 )
     for kid in kids:
         try:
@@ -629,15 +634,14 @@ def time_refusal(
             before = int(certificate.not_valid_before_utc.timestamp())
             after = int(certificate.not_valid_after_utc.timestamp())
             where = f"x5c[{position}] of NRAS key {ascii(kid)[:40]}"
-            if at < before - CLOCK_SKEW_SECONDS:
-                return (
-                    "unavailable",
-                    f"{where} is not yet valid at the time of the answer: the local clock is "
-                    "behind NVIDIA's",
-                )
             if at > after + CLOCK_SKEW_SECONDS:
                 return "fail", f"{where} is no longer valid at the time of the answer"
-    return None
+            if at < before - CLOCK_SKEW_SECONDS and behind is None:
+                behind = (
+                    f"{where} is not yet valid at the time of the answer: the local clock is "
+                    "behind NVIDIA's"
+                )
+    return None if behind is None else ("unavailable", behind)
 
 
 def device_binding_refusal(
@@ -708,7 +712,7 @@ def appraise(
     count = len(gpu_evidence) if isinstance(gpu_evidence, (list, tuple)) else 0
     state: dict[str, Any] = {"kid": None, "appraised": False, "mode": None, "one_gpu": False}
 
-    def verdict(result: str, detail: str) -> GpuVerdict:
+    def verdict(result: str, detail: str, clock_behind: bool = False) -> GpuVerdict:
         return GpuVerdict(
             result=result,
             detail=detail[:MAX_DETAIL],
@@ -725,6 +729,7 @@ def appraise(
             appraised=state["appraised"],
             mode=state["mode"],
             one_gpu=state["one_gpu"],
+            clock_behind=clock_behind,
         )
 
     try:
@@ -837,8 +842,11 @@ def appraise(
             appraisal.eat["kids"],
             answer.answered_at,
         )
-        if refused_time is not None:
+        if refused_time is not None and refused_time[0] == "fail":
             raise _Refused(*refused_time)
+        # A clock behind NVIDIA's gives no verdict, but only once every later rule passed: a
+        # decided failure is never reported as a clock to set.
+        clock_behind = refused_time is not None
         refused_binding = device_binding_refusal(
             [device.claims for device in appraisal.devices], identities
         )
@@ -867,8 +875,10 @@ def appraise(
         refused_fabric = hopper_fabric_refusal(parsed) if mode == PPCIE_PER_GPU_MODE else None
         if refused_fabric is not None:
             raise _Refused("fail", refused_fabric)
+        if clock_behind:
+            raise _Refused("unavailable", refused_time[1], clock_behind=True)
     except _Refused as refused:
-        return verdict(refused.result, refused.detail)
+        return verdict(refused.result, refused.detail, refused.clock_behind)
     claims = [device.claims for device in appraisal.devices]
     drivers = sorted({str(c.get("driver_version")) for c in claims})
     vbioses = sorted({str(c.get("vbios_version")) for c in claims})
