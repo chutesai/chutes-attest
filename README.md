@@ -388,10 +388,11 @@ answers `timeout`. A request head must arrive within 5 s. The socket is created 
 ## Other commands
 
 - `chutes-attest e2e-verifier` (above) answers E2E clients over a Unix socket.
-- `chutes-attest e2e-keys` verifies a chute's instances through the validator's evidence relay
-  and writes only their attested E2E keys for
-  [e2ee-proxy](https://github.com/chutesai/e2ee-proxy) (`--serve` runs it as a sidecar on a Unix
-  socket).
+- `chutes-attest e2e-keys` verifies a chute's instances through a validator's evidence-v2 relay
+  (the runtime statement the guest agent signs, in receipt mode) and writes only their attested
+  E2E keys to a file (`--serve` answers on a Unix socket instead, with an unversioned
+  `GET /verify`). It works only against a validator that serves evidence v2; `api.chutes.ai` does
+  not, so there it refuses every instance. For `api.chutes.ai` use `e2e-verifier`.
 - `chutes-attest verify-platform-contract` checks a platform contract, the platform measurements
   Chutes serves for VM images that customers bring themselves: it verifies the release receipt the
   contract embeds and requires every served measurement pin to equal exactly one entry of the
