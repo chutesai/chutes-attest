@@ -25,7 +25,9 @@ and asks only when ``nvidia_may_be_asked`` says so (I1-I6 pass), then computes i
 answer. The verdict is ``pass`` when every check passes or is ``not_applicable``,
 ``fail`` when any fails, else ``unavailable``.
 Only ``pass`` admits an instance (fail closed). ``InferenceVerdict.code`` names the first failing
-check by a stable code (``CODES``).
+check by a stable code (``CODES``); an ``unavailable`` verdict's code is ``clock`` when NVIDIA's
+answer could not be judged because the local clock is behind NVIDIA's (fix the clock, then
+retry), else ``unavailable``.
 
 What a pass proves: the key was bound, for the caller's nonce, into a quote by the attestation
 service of a TD on genuine, up-to-date Intel TDX hardware, running a VM image whose measurements
@@ -109,6 +111,7 @@ CODES = (
     "workload",
     "unavailable",
     "timeout",
+    "clock",
 )
 _FAIL_CODES = {
     "I1": "not_listed",
@@ -140,7 +143,8 @@ _DCAP_FIELDS = (
 @dataclass(frozen=True)
 class Check:
     """One check: ``id`` (``CHECKS``), ``result`` (``RESULTS``), a one-line ``detail`` and, for a
-    failing check, a stable ``code`` (``CODES``)."""
+    failing check, a stable ``code`` (``CODES``); an I7 left unproven by the local clock carries
+    ``clock``."""
 
     id: str
     result: str
@@ -618,7 +622,9 @@ def check_gpu(
         ), verdict
     if verdict.result == "fail":
         return _failed("I7", said), verdict
-    return _unproven("I7", said), verdict
+    # No verdict because the local clock is behind NVIDIA's: code ``clock``, so a client can ask
+    # its user to set the clock rather than report an attestation failure.
+    return Check("I7", UNPROVEN, said, "clock" if verdict.clock_behind else None), verdict
 
 
 # --------------------------------------------------------------------------------------- P8
@@ -814,7 +820,8 @@ def _verdict(checks: Dict[str, Check]) -> Tuple[str, str, str]:
     if failing:
         verdict, named, code = "fail", failing, failing[0].code or _FAIL_CODES[failing[0].id]
     elif open_:
-        verdict, named, code = "unavailable", open_, "unavailable"
+        clock = any(c.code == "clock" for c in open_)
+        verdict, named, code = "unavailable", open_, "clock" if clock else "unavailable"
     else:
         skipped = [id for id in CHECKS if checks[id].result == NOT_APPLICABLE]
         passed = ", ".join(id for id in CHECKS if id not in skipped) + " pass"

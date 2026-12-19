@@ -836,6 +836,11 @@ def test_nvidias_tokens_are_judged_at_the_time_of_the_answer(case):
     early = vec.verify(case, gpu=vec.gpu_answer(case, answered_at=recorded - nras.CLOCK_SKEW_SECONDS - 60))
     assert early.checks["I7"].result == checks.UNPROVEN and early.verdict == "unavailable"
     assert "the local clock is behind NVIDIA's" in early.checks["I7"].detail
+    # The code says the clock is the reason, so a client can ask for it to be set.
+    assert early.checks["I7"].code == "clock" and early.code == "clock"
+    assert early.gpu.clock_behind is True
+    # Another reason for no verdict keeps the general code.
+    assert vec.verify(case, gpu=None).code == "unavailable"
     within = vec.verify(case, gpu=vec.gpu_answer(case, answered_at=recorded - nras.CLOCK_SKEW_SECONDS))
     assert within.checks["I7"].result == checks.PASS
     answer = json.loads(case.nras_answer)

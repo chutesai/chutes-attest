@@ -161,6 +161,9 @@ export interface GpuVerdict {
   appraised: boolean;
   mode: string | null;
   oneGpu: boolean;
+  /** ``unavailable`` because a token or signing certificate was not yet valid at the time of the
+   * answer: the local clock is behind NVIDIA's. */
+  clockBehind: boolean;
 }
 
 export function gpuVerdictSharedVm(verdict: GpuVerdict): string | null {
@@ -411,6 +414,7 @@ class Refused extends Error {
   constructor(
     readonly result: "fail" | "unavailable",
     readonly detail: string,
+    readonly clockBehind = false,
   ) {
     super(detail);
   }
@@ -445,7 +449,7 @@ export async function appraise(
   const digests = reports.map((report) => sha256Hex(report));
   const count = gpuEvidence.length;
   const state: { kid: string | null; appraised: boolean; mode: string | null; oneGpu: boolean } = { kid: null, appraised: false, mode: null, oneGpu: false };
-  const verdict = (result: GpuVerdict["result"], detail: string): GpuVerdict => ({
+  const verdict = (result: GpuVerdict["result"], detail: string, clockBehind = false): GpuVerdict => ({
     result,
     detail: detail.slice(0, MAX_DETAIL),
     nonce,
@@ -459,6 +463,7 @@ export async function appraise(
     appraised: state.appraised,
     mode: state.mode,
     oneGpu: state.oneGpu,
+    clockBehind,
   });
   let appraisal: LegAppraisal;
   try {
@@ -536,7 +541,7 @@ export async function appraise(
       }
     }
     const refusedTime = timeRefusal([overall, ...[...detached.keys()].sort().map((name) => detached.get(name)!)], answer.keys.document, appraisal.kids, answer.answeredAt);
-    if (refusedTime !== null) throw new Refused(...refusedTime);
+    if (refusedTime !== null) throw new Refused(refusedTime[0], refusedTime[1], refusedTime[0] === "unavailable");
     const refusedBinding = deviceBindingRefusal(
       appraisal.devices.map((device) => device.claims),
       identities,
@@ -560,7 +565,7 @@ export async function appraise(
     const refusedFabric = mode === PPCIE_PER_GPU_MODE ? hopperFabricRefusal(parsed) : null;
     if (refusedFabric !== null) throw new Refused("fail", refusedFabric);
   } catch (error) {
-    if (error instanceof Refused) return verdict(error.result, error.detail);
+    if (error instanceof Refused) return verdict(error.result, error.detail, error.clockBehind);
     throw error;
   }
   const drivers = [...new Set(appraisal.devices.map((d) => pyText(d.claims.get("driver_version"))))].sort();

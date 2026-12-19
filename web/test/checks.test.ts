@@ -519,6 +519,8 @@ describe("the GPUs' model, board and answer (as chutes_attest/inference_evidence
     const early = await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS - 60 }) });
     expect([early.checks.I7.result, early.verdict]).toEqual(["unproven", "unavailable"]);
     expect(early.checks.I7.detail).toContain("the local clock is behind NVIDIA's");
+    expect([early.checks.I7.code, early.code, early.gpu?.clockBehind]).toEqual(["clock", "clock", true]);
+    expect((await vec.verify(c, { gpu: null })).code).toBe("unavailable");
     expect((await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS }) })).checks.I7.result).toBe("pass");
     const answer = parse(new TextDecoder().decode(c.nrasAnswer)) as JsonValue[];
     const tokens = [(answer[0] as string[])[1]!, ...((answer[1] as JsonObject).values() as Iterable<string>)];

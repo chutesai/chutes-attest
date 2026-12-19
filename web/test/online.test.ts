@@ -252,6 +252,19 @@ describe("verifyInstance", () => {
     expect(pulled).toBeLessThan(10);
   });
 
+  it("answers clock when the device's clock is behind NVIDIA's answer", async () => {
+    const c = vec.load("h200-1.5.0");
+    const answered = Date.parse(c.meta.get("nras_answered_at") as string);
+    const now = answered - 200_000;
+    const result = await verifyInstance(
+      { chuteId: c.chuteId, instanceId: c.instanceId, chuteEvidence: chuteAnswer(c), fetchedAt: now },
+      optionsFor(c, [], { now }),
+    );
+    expect([result.verified, result.code]).toEqual([false, "clock"]);
+    expect(result.reason).toContain("the local clock is behind NVIDIA's");
+    expect(result.details.checks?.I7.code).toBe("clock");
+  });
+
   it("asks NVIDIA only after the TD's own checks pass, and says what NVIDIA attested", async () => {
     const c = vec.load("h200-1.5.0");
     const asked = (log: Logged[]) => log.filter((l) => l.url.endsWith("/v4/attest/gpu")).length;

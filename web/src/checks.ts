@@ -67,6 +67,7 @@ export const CODES = [
   "workload",
   "unavailable",
   "timeout",
+  "clock",
 ] as const;
 export type Code = (typeof CODES)[number];
 const FAIL_CODES: Record<CheckId, Code> = {
@@ -341,7 +342,9 @@ export async function checkGpu(
   const said = `GPU verdict by NVIDIA (NRAS), its tokens checked against NVIDIA's key set: ${verdict.detail.slice(0, 900)}`;
   if (verdict.result === "pass") return [passed("I7", `${count} GPUs (row '${row.name}' has ${row.gpuCount}); ${said}`), verdict];
   if (verdict.result === "fail") return [failed("I7", said), verdict];
-  return [unproven("I7", said), verdict];
+  // No verdict because the local clock is behind NVIDIA's: code ``clock``, so a page can ask its
+  // user to set the clock rather than report an attestation failure.
+  return [{ ...unproven("I7", said), code: verdict.clockBehind ? "clock" : null }, verdict];
 }
 
 // -------------------------------------------------------------------------------------- P8
@@ -452,7 +455,7 @@ function decide(checks: Record<CheckId, Check>): [InferenceVerdict["verdict"], s
   if (failing.length) {
     [verdict, named, code] = ["fail", failing, failing[0]!.code ?? FAIL_CODES[failing[0]!.id]];
   } else if (open.length) {
-    [verdict, named, code] = ["unavailable", open, "unavailable"];
+    [verdict, named, code] = ["unavailable", open, open.some((c) => c.code === "clock") ? "clock" : "unavailable"];
   } else {
     const skipped = CHECKS.filter((id) => checks[id].result === NOT_APPLICABLE);
     let text = CHECKS.filter((id) => !skipped.includes(id)).join(", ") + " pass";

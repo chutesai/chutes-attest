@@ -410,7 +410,9 @@ class GpuVerdict:
     answer was appraised at all (False: no answer, no key set, or input refused before);
     ``mode`` the rule the GPUs' architecture takes (None: evidence refused before the rule was
     chosen, or an architecture without a rule); ``one_gpu`` whether step 6 applied ``nvle``'s
-    one-GPU form (``SINGLE_GPU_RULES``)."""
+    one-GPU form (``SINGLE_GPU_RULES``); ``clock_behind`` whether the verdict is ``unavailable``
+    because a token or signing certificate was not yet valid at the time of the answer (the local
+    clock is behind NVIDIA's)."""
 
     result: str
     detail: str
@@ -425,6 +427,7 @@ class GpuVerdict:
     appraised: bool
     mode: str | None = None
     one_gpu: bool = False
+    clock_behind: bool = False
 
     @property
     def label(self) -> str:
@@ -480,10 +483,11 @@ class GpuVerdict:
 
 
 class _Refused(Exception):
-    def __init__(self, result: str, detail: str) -> None:
+    def __init__(self, result: str, detail: str, *, clock_behind: bool = False) -> None:
         super().__init__(detail)
         self.result = result
         self.detail = detail
+        self.clock_behind = clock_behind
 
 
 # What nv-attest's code may raise on bytes it cannot read, besides its own refusals.
@@ -708,7 +712,7 @@ def appraise(
     count = len(gpu_evidence) if isinstance(gpu_evidence, (list, tuple)) else 0
     state: dict[str, Any] = {"kid": None, "appraised": False, "mode": None, "one_gpu": False}
 
-    def verdict(result: str, detail: str) -> GpuVerdict:
+    def verdict(result: str, detail: str, clock_behind: bool = False) -> GpuVerdict:
         return GpuVerdict(
             result=result,
             detail=detail[:MAX_DETAIL],
@@ -725,6 +729,7 @@ def appraise(
             appraised=state["appraised"],
             mode=state["mode"],
             one_gpu=state["one_gpu"],
+            clock_behind=clock_behind,
         )
 
     try:
@@ -838,7 +843,7 @@ def appraise(
             answer.answered_at,
         )
         if refused_time is not None:
-            raise _Refused(*refused_time)
+            raise _Refused(*refused_time, clock_behind=refused_time[0] == "unavailable")
         refused_binding = device_binding_refusal(
             [device.claims for device in appraisal.devices], identities
         )
@@ -868,7 +873,7 @@ def appraise(
         if refused_fabric is not None:
             raise _Refused("fail", refused_fabric)
     except _Refused as refused:
-        return verdict(refused.result, refused.detail)
+        return verdict(refused.result, refused.detail, refused.clock_behind)
     claims = [device.claims for device in appraisal.devices]
     drivers = sorted({str(c.get("driver_version")) for c in claims})
     vbioses = sorted({str(c.get("vbios_version")) for c in claims})
