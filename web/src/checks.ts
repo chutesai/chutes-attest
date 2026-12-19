@@ -424,11 +424,20 @@ export function verdictRecord(v: InferenceVerdict): Record<string, unknown> {
     gpu: v.gpu === null ? null : gpuRecord(v.gpu),
     gpu_mode: v.gpu?.mode ?? null,
     gpu_attested: verdictGpuAttested(v),
+    attested_workload: verdictAttestedWorkload(v),
     detail: v.detail,
   };
 }
 
 /** ``InferenceVerdict.gpu_attested``: what a passed I7 attests; null when I7 did not pass. */
+/** ``InferenceVerdict.attested_workload``: the workload the TD attested (the quote binds it, I4,
+ * and the attestation service signed it, I5) for a passed verdict of a bound layout; null for any
+ * other verdict and for an unbound layout. Never a value of the listing or the API. */
+export function verdictAttestedWorkload(v: InferenceVerdict): { chute_id: string; config_id: string; image_digest: string } | null {
+  if (v.verdict !== "pass" || v.layout !== rd.BOUND || v.workload === null) return null;
+  return { chute_id: v.workload.chute_id, config_id: v.workload.config_id, image_digest: v.workload.image_digest };
+}
+
 export function verdictGpuAttested(v: InferenceVerdict): ReturnType<typeof gpuAttested> {
   if (v.checks.I7.result !== PASS || v.gpu === null) return null;
   return gpuAttested(v.gpu);

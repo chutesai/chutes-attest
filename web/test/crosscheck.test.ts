@@ -183,6 +183,7 @@ describe("the TypeScript verifier agrees with the Python profile", () => {
         "gpu",
         "gpu_mode",
         "gpu_attested",
+        "attested_workload",
         "nvidia_may_be_asked",
         "profile",
         "chute_id",

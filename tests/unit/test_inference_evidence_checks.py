@@ -980,3 +980,28 @@ def test_a_decided_failure_is_never_reported_as_the_clock(monkeypatch, bound):
     mixed = vec.verify(bound, gpu=early, config_id=None)
     assert mixed.checks["I7"].code == "clock" and mixed.checks["P8"].result == checks.UNPROVEN
     assert mixed.verdict == "unavailable" and mixed.code == "unavailable"
+
+
+def test_a_pass_of_a_bound_quote_names_the_workload_the_td_attested(case):
+    verdict = vec.verify(case)
+    if case.name == "h200-1.6.0":
+        signed = case.entry()["workload"]
+        expected = {key: signed[key] for key in ("chute_id", "config_id", "image_digest")}
+        assert verdict.attested_workload == expected
+        assert expected["config_id"] == case.meta["config_id"]
+    else:
+        # An unbound layout binds no workload.
+        assert verdict.layout == "unbound" and verdict.attested_workload is None
+    assert verdict.record()["attested_workload"] == verdict.attested_workload
+    # Only a pass names it: an undecided or refused verdict does not.
+    assert vec.verify(case, gpu=None).attested_workload is None
+    assert vec.verify(case, e2e_pubkey=vec.OTHER_KEY).attested_workload is None
+
+
+def test_a_workload_the_quote_does_not_bind_is_never_named(bound):
+    """A changed workload beside the recorded quote: I4 and I5 refuse it, and the verdict names
+    no workload, though its record keeps the evidence's for inspection."""
+    entry = bound.entry()
+    entry["workload"] = dict(entry["workload"], config_id="00000000-0000-0000-0000-000000000000")
+    verdict = vec.verify(bound, entry=entry, config_id="00000000-0000-0000-0000-000000000000")
+    assert verdict.verdict == "fail" and verdict.attested_workload is None

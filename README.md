@@ -382,12 +382,18 @@ HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
    "profile": "inference-v1", "measurement": {"name": "...", "version": "1.6.0"},
    "gpu_mode": "ppcie-per-gpu",
    "gpu": {"attested": 8, "of": 8, "mode": "ppcie-per-gpu", "one_gpu": false},
+   "workload": {"chute_id": "...", "config_id": "...", "image_digest": "sha256:..."},
    "layout": "bound", "cached": false}
   ```
 
   `gpu` (a pass with the GPU check on; else null) says what NVIDIA's verdict covers: `attested`
   GPUs of the matched measurement row's `of` (1 of 8 for a pod on one GPU of a shared VM), under
   the rule `mode`; a client may set its own policy on it.
+
+  `workload` (a pass of a quote that binds its workload, VM image 1.6.0 and later; else null) is
+  the chute, launch config and image digest the TD attested: the values the quote's REPORTDATA
+  binds and the attestation service signed, never the listing's or the API's. A client that pins
+  image digests compares them with this field.
 
   Encrypt to the key only when `verified` is true, and only until `valid_until`. `code` is `ok`
   or the reason it is not: `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`,
