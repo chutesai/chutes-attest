@@ -72,6 +72,17 @@ export interface GpuReport {
   protectedPcieStatusRaw: Uint8Array | null;
   chipInfoRaw: Uint8Array | null;
   chipInfoOccurrences: number;
+  /** The 8-byte PDIs of the NVSwitches the GPU signs links to (``SWITCH_PDI``). */
+  switchPdis: Uint8Array[];
+}
+
+const ZERO_PDI_HEX = "00".repeat(PDI_LENGTH);
+
+/** ``GpuReport.switch_pdi_set``: the distinct non-zero switch PDIs, in the reference's
+ * little-endian hex, sorted (a set compares as its sorted members). */
+export function switchPdiSet(report: GpuReport): string[] {
+  const set = new Set(report.switchPdis.map((pdi) => toHex(pdi.slice().reverse())).filter((hex) => hex !== ZERO_PDI_HEX));
+  return [...set].sort();
 }
 
 /** ``GpuReport.feature_flag``: the flag's name, only with OPAQUE_DATA_VERSION >= 1. */
@@ -121,11 +132,16 @@ export function parseGpuReport(report: Uint8Array): GpuReport {
   const opaqueDataVersion = version === undefined ? null : leUint(version, "OPAQUE_DATA_VERSION");
   const switchPdi = values.get(GPU_SWITCH_PDI);
   if (switchPdi !== undefined && switchPdi.length % PDI_LENGTH) throw new SpdmError("SWITCH_PDI is not a multiple of 8 bytes");
+  const switchPdis: Uint8Array[] = [];
+  if (switchPdi !== undefined) {
+    for (let index = 0; index < switchPdi.length; index += PDI_LENGTH) switchPdis.push(switchPdi.slice(index, index + PDI_LENGTH));
+  }
   return {
     featureFlagValue,
     opaqueDataVersion,
     protectedPcieStatusRaw: values.get(GPU_PROTECTED_PCIE_STATUS) ?? null,
     chipInfoRaw: values.get(GPU_CHIP_INFO) ?? null,
     chipInfoOccurrences: tlvs.filter(([type]) => type === GPU_CHIP_INFO).length,
+    switchPdis,
   };
 }

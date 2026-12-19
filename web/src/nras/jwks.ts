@@ -96,7 +96,7 @@ function integer(value: JsonValue | undefined): bigint | null {
   return isInt(value) ? BigInt(value) : null;
 }
 
-function keyFor(jwks: JsonValue, kid: string): JsonObject {
+export function keyFor(jwks: JsonValue, kid: string): JsonObject {
   const keys = get(jwks, "keys");
   if (!isList(keys)) throw new TokenError("the key set is not a JSON key set");
   const matching = keys.filter((key) => isObject(key) && pyEquals(key.get("kid"), kid)) as JsonObject[];
@@ -105,7 +105,7 @@ function keyFor(jwks: JsonValue, kid: string): JsonObject {
   return matching[0]!;
 }
 
-function certificatesOf(key: JsonObject, kid: string): [Certificate[], string[]] {
+export function certificatesOf(key: JsonObject, kid: string): [Certificate[], string[]] {
   const chain = key.get("x5c");
   if (!isList(chain) || chain.length < 1 || chain.length > MAX_X5C) throw new TokenError(`the key of kid '${kid}' has no x5c of 1..${MAX_X5C} certificates`);
   const certificates: Certificate[] = [];

@@ -579,11 +579,25 @@ def test_an_applied_image_key_needs_its_recorded_release():
 
 
 def test_without_the_manifest_block_no_rows():
-    document, value = statement_document([ready()])
+    document, _ = statement_document()
     statement = RuntimeStatementV1.model_validate(document)
     assert runtime_verifier.runtime_events_rows(
-        statement, manifest(runtime_events=False), value
+        statement, manifest(runtime_events=False), BOOT_RTMR3
     ) == ([], None, None)
+
+
+def test_a_log_under_a_pin_naming_no_protocol_is_refused():
+    """The measured agent attaches a log exactly on an image that records runtime events: under a
+    pin that names no protocol, a statement with a log is refused (on TDX and on bare-metal
+    SEV-SNP, which has no runtime register), so the log is always checked."""
+    for register in ("rtmr3", "report-data"):
+        document, value = statement_document([ready()], register=register)
+        statement = RuntimeStatementV1.model_validate(document)
+        checks, state, replayed = runtime_verifier.runtime_events_rows(
+            statement, manifest(register, runtime_events=False), value
+        )
+        assert [c.passed for c in checks] == [False] and state is None and replayed is None
+        assert "names no runtime-event protocol" in checks[0].detail
 
 
 def test_pcr15_and_report_data_bundle_rows():

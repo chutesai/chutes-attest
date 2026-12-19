@@ -217,13 +217,53 @@ def pinned_ssl_context(cert_pem: str) -> ssl.SSLContext:
     ``keylog_filename`` is always None: ``create_default_context`` takes ``SSLKEYLOGFILE`` from
     the environment when Python does not run with ``-I``, and this channel carries the owner's
     image key and provisioning secrets, so its TLS secrets are never written to a key log.
+
+    With PARTIAL_CHAIN a pinned certificate that may act as a CA also anchors any leaf it issued.
+    So every handshake on this context (its SSL objects and sockets) then requires the peer's leaf
+    to hold the pinned certificate's own public key (SubjectPublicKeyInfo SHA-256), before any
+    request is sent: a certificate the pinned one issued is refused
+    (``ssl.SSLCertVerificationError``). Renegotiation is off, so no later handshake on the
+    connection can present another certificate.
     """
-    pinned = single_certificate(cert_pem).public_bytes(serialization.Encoding.PEM)
+    certificate = single_certificate(cert_pem)
+    pinned = certificate.public_bytes(serialization.Encoding.PEM)
     ctx = ssl.create_default_context(cadata=pinned.decode("ascii"))
     ctx.keylog_filename = None
     ctx.check_hostname = False
     ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    ctx.options |= ssl.OP_NO_RENEGOTIATION
+    spki = _pubkey_sha256_from_der(certificate.public_bytes(serialization.Encoding.DER))
+    ctx.sslobject_class = type(
+        "PinnedSSLObject", (_PinnedLeaf, ssl.SSLObject), {"pinned_spki_sha256": spki}
+    )
+    ctx.sslsocket_class = type(
+        "PinnedSSLSocket", (_PinnedLeaf, ssl.SSLSocket), {"pinned_spki_sha256": spki}
+    )
     return ctx
+
+
+class _PinnedLeaf:
+    """Mixed into the SSL object and socket classes of a ``pinned_ssl_context``: a completed
+    handshake whose peer leaf does not hold the pinned public key raises."""
+
+    pinned_spki_sha256 = ""
+
+    def do_handshake(self, *args, **kwargs):
+        result = super().do_handshake(*args, **kwargs)
+        der = self.getpeercert(binary_form=True)
+        try:
+            held = _pubkey_sha256_from_der(der) if der else None
+        except Exception:  # noqa: BLE001 - a certificate that cannot be read is not the pin
+            held = None
+        if held != self.pinned_spki_sha256:
+            raise ssl.SSLCertVerificationError(
+                "the peer's TLS certificate does not hold the pinned public key"
+            )
+        return result
+
+
+# The most a quote or report answer (a JSON string of base64) may hold.
+MAX_QUOTE_ANSWER_BYTES = 1024 * 1024
 
 
 async def _fetch_evidence_b64(
@@ -231,11 +271,19 @@ async def _fetch_evidence_b64(
 ) -> str:
     url = f"https://{host}:{port}/{path}"
     async with httpx.AsyncClient(
-        verify=pinned_ssl_context(cert_pem), timeout=timeout
+        verify=pinned_ssl_context(cert_pem),
+        timeout=timeout,
+        trust_env=False,
+        follow_redirects=False,
     ) as client:
-        resp = await client.get(url, params={"nonce": nonce})
-        resp.raise_for_status()
-        body = resp.json()
+        async with client.stream("GET", url, params={"nonce": nonce}) as resp:
+            resp.raise_for_status()
+            raw = bytearray()
+            async for chunk in resp.aiter_bytes():
+                raw.extend(chunk)
+                if len(raw) > MAX_QUOTE_ANSWER_BYTES:
+                    raise RuntimeError(f"the /{path} answer exceeds its size limit")
+    body = json.loads(raw)
     if not isinstance(body, str):
         raise RuntimeError(
             f"unexpected /{path} response type {type(body).__name__}; expected base64 string"
@@ -713,9 +761,17 @@ async def verify_instance(
 
     tdx_collateral_source = resolve_collateral_source(tdx_collateral_source)
 
-    effective_tee_type = (
-        (tee_type or (manifest.tee_type if manifest else "tdx")).strip().lower()
+    # The manifest's validator and this dispatcher read the TEE type by one rule
+    # (``manifest.canonical_tee_type``); an explicit ``tee_type`` must name the manifest's TEE.
+    from chutes_attest.manifest import canonical_tee_type
+
+    effective_tee_type = canonical_tee_type(
+        tee_type or (manifest.tee_type if manifest else "tdx")
     )
+    if manifest is not None and canonical_tee_type(manifest.tee_type) != effective_tee_type:
+        raise ValueError(
+            f"tee_type {tee_type!r} names another TEE than the manifest's {manifest.tee_type!r}"
+        )
     gcp_identity, gcp_tdx = _gcp_identity_rule(
         manifest, effective_tee_type, expected_gcp_identity
     )

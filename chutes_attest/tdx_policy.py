@@ -86,9 +86,13 @@ _AUDITED_PLATFORM_TCB_MESSAGES: FrozenSet[str] = frozenset(
 TDX_TCB_EVALUATION_DATA_NUMBER_MIN = 19
 TDX_COLLATERAL_MAX_AGE_DAYS = 30
 
-# TDX quote v4 authentication data layout (the QE report certification data).
+# TDX quote authentication data layout (the QE report certification data): v4 after its TD 1.0
+# report; v5 after its body descriptor (type u16, size u32) and the body it names (TD 1.0 or TD
+# 1.5 report).
+_TDX_QUOTE_HEADER_LENGTH = 48
 _TDX_V4_AUTH_LENGTH_OFFSET = 632
-_TDX_V4_AUTH_DATA_OFFSET = 636
+_TDX_V5_BODY_DESCRIPTOR_LENGTH = 6
+_TDX_V5_BODIES = {2: 584, 3: 648}
 _ECDSA_SIGNATURE_AND_KEY_LENGTH = 128
 _CERTIFICATION_DATA_HEADER_LENGTH = 6
 _QE_REPORT_CERTIFICATION_DATA_TYPE = 6
@@ -418,22 +422,46 @@ def is_audited_platform_tcb_error(message: Any, library_version: Any) -> bool:
     return isinstance(message, str) and message in _AUDITED_PLATFORM_TCB_MESSAGES
 
 
-def extract_tdx_v4_qe_isv_svn(raw_quote: bytes) -> int:
-    """Extract QE ISVSVN from the authenticated QE report of a TDX quote v4."""
+def _tdx_auth_length_offset(raw_quote: bytes) -> int:
+    """Where a TDX quote's authentication-data length is: after the TD 1.0 report of a v4 quote,
+    or after the body a v5 quote's descriptor names (a TD 1.0 or TD 1.5 report). Any other version
+    or body is refused."""
     try:
-        auth_data_length = struct.unpack_from(
-            "<I", raw_quote, _TDX_V4_AUTH_LENGTH_OFFSET
-        )[0]
+        (version,) = struct.unpack_from("<H", raw_quote, 0)
+    except struct.error as exc:
+        raise TdxPolicyError("TDX quote is too short for its header") from exc
+    if version == 4:
+        return _TDX_V4_AUTH_LENGTH_OFFSET
+    if version != 5:
+        raise TdxPolicyError(f"TDX quote version {version} is not read (only v4 and v5)")
+    try:
+        body_type, body_size = struct.unpack_from("<HI", raw_quote, _TDX_QUOTE_HEADER_LENGTH)
+    except struct.error as exc:
+        raise TdxPolicyError("TDX quote v5 body descriptor is truncated") from exc
+    if _TDX_V5_BODIES.get(body_type) != body_size:
+        raise TdxPolicyError(
+            f"TDX quote v5 body is type {body_type} of {body_size} bytes, not a TD report"
+        )
+    return _TDX_QUOTE_HEADER_LENGTH + _TDX_V5_BODY_DESCRIPTOR_LENGTH + body_size
+
+
+def extract_tdx_v4_qe_isv_svn(raw_quote: bytes) -> int:
+    """Extract QE ISVSVN from the authenticated QE report of a TDX quote v4, or of a v5 quote at
+    the offsets its body descriptor gives (``_tdx_auth_length_offset``)."""
+    length_offset = _tdx_auth_length_offset(raw_quote)
+    auth_data_offset = length_offset + 4
+    try:
+        auth_data_length = struct.unpack_from("<I", raw_quote, length_offset)[0]
     except struct.error as exc:
         raise TdxPolicyError(
             "TDX quote is too short for its authentication-data length"
         ) from exc
 
-    auth_data_end = _TDX_V4_AUTH_DATA_OFFSET + auth_data_length
+    auth_data_end = auth_data_offset + auth_data_length
     if auth_data_end > len(raw_quote):
         raise TdxPolicyError("TDX quote authentication data is truncated")
 
-    outer_cert_offset = _TDX_V4_AUTH_DATA_OFFSET + _ECDSA_SIGNATURE_AND_KEY_LENGTH
+    outer_cert_offset = auth_data_offset + _ECDSA_SIGNATURE_AND_KEY_LENGTH
     try:
         cert_type, cert_body_length = struct.unpack_from(
             "<HI", raw_quote, outer_cert_offset

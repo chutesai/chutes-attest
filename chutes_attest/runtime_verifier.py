@@ -67,33 +67,46 @@ _HEX96 = re.compile(r"[0-9A-Fa-f]{96}")
 
 
 def measurement_manifest(pin, platform):
-    from chutes_attest.manifest import MeasurementManifest
+    """The manifest a receipt's ``expected_measurements`` row ``pin`` stands for.
 
-    source = pin.get("measurements", pin)
+    Only the row's own top-level values are read: the ones ``receipt.verify_receipt`` compares
+    with the signed provenance, the qualification captures and the launch contract. A row with a
+    key outside ``receipt.RECEIPT_PIN_KEYS`` (a nested ``measurements`` block, a ``td_identity``)
+    is refused, never read. ``runtime_events`` must be a known protocol; ``runtime_events_rows``
+    requires the statement's event log to agree with it.
+    """
+    from chutes_attest.manifest import MeasurementManifest
+    from chutes_attest.receipt import RECEIPT_PIN_KEYS, RUNTIME_EVENTS_PROTOCOLS
+
+    if not isinstance(pin, dict):
+        raise ValueError("a receipt measurement pin is a JSON object")
+    unsigned = sorted(set(pin) - RECEIPT_PIN_KEYS)
+    if unsigned:
+        raise ValueError(
+            f"receipt measurement pin carries {unsigned[0]!r}, which no signed payload covers"
+        )
     document = {
         "image": platform.image_sha256,
         "image_version": platform.image_version,
         "provider": platform.provider,
         "tee_type": platform.tee_type,
     }
-    runtime_events = source.get("runtime_events")
+    runtime_events = pin.get("runtime_events")
     if runtime_events is not None:
+        if runtime_events not in RUNTIME_EVENTS_PROTOCOLS:
+            raise ValueError("receipt measurement pin names an unknown runtime-event protocol")
         # A receipt pin of an image with runtime events: its runtime_rtmr3 is the boot-time
         # value the log replays over.
-        document["runtime_events"] = (
-            {"protocol": runtime_events}
-            if isinstance(runtime_events, str)
-            else runtime_events
-        )
+        document["runtime_events"] = {"protocol": runtime_events}
     if platform.tee_type == "tdx":
         # Fail closed: the runtime RTMR3 is required and never replaced by the boot value (zero
         # in most pins); every value is 96 hex characters.
         values = {
-            "mrtd": source.get("mrtd"),
-            "rtmr0": source.get("rtmr0"),
-            "rtmr1": source.get("rtmr1"),
-            "rtmr2": source.get("rtmr2"),
-            "rtmr3": source.get("runtime_rtmr3"),
+            "mrtd": pin.get("mrtd"),
+            "rtmr0": pin.get("rtmr0"),
+            "rtmr1": pin.get("rtmr1"),
+            "rtmr2": pin.get("rtmr2"),
+            "rtmr3": pin.get("runtime_rtmr3"),
         }
         for name, value in values.items():
             if not isinstance(value, str) or not _HEX96.fullmatch(value):
@@ -103,11 +116,9 @@ def measurement_manifest(pin, platform):
                     "(runtime_rtmr3 is required; there is no boot-value fallback)"
                 )
         document["measurements"] = values
-        if source.get("td_identity") is not None:
-            document["measurements"]["td_identity"] = source["td_identity"]
     else:
         document["snp"] = {
-            key: source[key]
+            key: pin[key]
             for key in (
                 "measurement",
                 "policy",
@@ -118,7 +129,7 @@ def measurement_manifest(pin, platform):
                 "vtpm_pcrs",
                 "vtpm_security_flags",
             )
-            if source.get(key) is not None
+            if pin.get(key) is not None
         }
     return MeasurementManifest.model_validate(document)
 
@@ -167,7 +178,8 @@ def _statement_placement(statement) -> dict:
 
 def runtime_events_rows(statement, manifest, quoted) -> tuple:
     """``(rows, state, replayed)`` for a manifest naming runtime events; ``([], None, None)``
-    otherwise.
+    for one that names none and a statement without a log; a failing ``runtime_events`` row for
+    one that names none and a statement with a log (the pin and the log must agree).
 
     ``runtime_events``: the statement's log has this platform's register and the pin's baseline,
     every digest is H(label, body), it replays to ``quoted`` (the quoted RTMR3 or PCR15; nothing
@@ -179,12 +191,27 @@ def runtime_events_rows(statement, manifest, quoted) -> tuple:
     recorded as released. ``replayed`` is the register value of the log (None when it does not
     parse or on report-data), for the TDX ``measurements`` row.
     """
+    log = getattr(statement, "runtime_events", None)
     if getattr(manifest, "runtime_events", None) is None:
+        if log is not None:
+            # The measured agent attaches a log exactly on an image that records runtime events:
+            # a pin that names none cannot switch the log's checks off.
+            return (
+                [
+                    Check(
+                        "runtime_events",
+                        False,
+                        "the statement carries a runtime event log, but the pin names no "
+                        "runtime-event protocol",
+                    )
+                ],
+                None,
+                None,
+            )
         return [], None, None
     from chutes_attest import runtime_events as rt
 
     register, baseline = runtime_events_register(manifest)
-    log = statement.runtime_events
     if log is None:
         return (
             [

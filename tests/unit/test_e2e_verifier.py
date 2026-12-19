@@ -129,7 +129,9 @@ def _setup(monkeypatch, case: vec.Case, api: Api, **settings):
     if not case.meta["listing"]:
         monkeypatch.setattr(ev, "key_binding", checks.key_binding)
     monkeypatch.setattr(ev, "random_nonce", lambda: case.nonce)
-    clock = Clock(case.at + dt.timedelta(seconds=2))
+    # The sidecar's clock reads at least the recorded time of NVIDIA's answer: an answer whose
+    # tokens were issued after the time the sidecar records for it is refused.
+    clock = Clock(max(case.at + dt.timedelta(seconds=2), vec.iso(case.meta["nras_answered_at"])))
     transport = httpx.MockTransport(api)
     api_client = httpx.AsyncClient(base_url="https://api.example", transport=transport)
     nvidia = httpx.AsyncClient(base_url=nras.NRAS_ORIGIN, transport=transport)
@@ -923,3 +925,83 @@ def test_waiting_on_a_slow_chute_holds_no_permit(monkeypatch):
 
     fast, (slow, _) = asyncio.run(run())
     assert fast.verified and slow.verified and order == ["fast", "slow"]
+
+
+def _signature_flipped(entry: dict) -> dict:
+    signature = bytearray(base64.b64decode(entry["signature"]))
+    signature[10] ^= 0x01
+    entry["signature"] = base64.b64encode(bytes(signature)).decode()
+    return entry
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        # I3: a quote Intel's signature does not cover.
+        lambda case: {"entry": vec.flip_quote(case.entry(), 48 + 584 + 4 + 10)},
+        # I5: an attested body the certificate's key did not sign.
+        lambda case: {"entry": _signature_flipped(case.entry())},
+        # I6: a quote of no listed VM image.
+        lambda case: {
+            "rows": lambda rows: rows.__setitem__(
+                slice(None), [r for r in rows if r["name"] != case.meta["measurement"]["name"]]
+            )
+        },
+    ],
+)
+def test_nvidia_is_asked_only_after_the_tds_own_checks_pass(monkeypatch, change):
+    case = vec.load("h200-1.5.0")
+    changed = change(case)
+    api = Api(case, entry=changed.get("entry"))
+    measurements = (
+        vec.measurement_list(changed["rows"]) if "rows" in changed else None
+    )
+    verifier, _ = _setup(monkeypatch, case, api, measurements_file=measurements)
+    answer, _ = asyncio.run(verifier.verify(_request(case)))
+    assert not answer.verified and answer.code != "gpu"
+    assert api.count("/v4/attest/gpu") == 0
+    # Control: the recorded evidence asks NVIDIA once and passes.
+    control = Api(case)
+    verifier, _ = _setup(monkeypatch, case, control)
+    answer, _ = asyncio.run(verifier.verify(_request(case)))
+    assert answer.verified, answer.reason
+    assert control.count("/v4/attest/gpu") == 1
+
+
+@pytest.mark.parametrize("name", vec.CASES)
+def test_a_pass_says_what_nvidia_attested(monkeypatch, name):
+    case = vec.load(name)
+    verifier, _ = _setup(monkeypatch, case, Api(case))
+    answer, _ = asyncio.run(verifier.verify(_request(case)))
+    assert answer.verified, answer.reason
+    one_gpu = name.startswith("pro6000")
+    assert answer.body()["gpu"] == {
+        "attested": 1 if one_gpu else 8,
+        "of": 8,
+        "mode": "nvle" if one_gpu else "ppcie-per-gpu",
+        "one_gpu": one_gpu,
+    }
+    off, _ = _setup(monkeypatch, case, Api(case), gpu="off")
+    answer, _ = asyncio.run(off.verify(_request(case)))
+    assert answer.body()["gpu"] is None
+
+
+def test_an_answer_is_kept_per_caller():
+    """An answer reached with one caller's API key never answers another caller (nor a caller
+    without a key); the key is kept only as its SHA-256."""
+    clock = Clock(dt.datetime(2026, 12, 18, tzinfo=dt.timezone.utc))
+    stub = Stub(clock)
+    verifier = ev.Verifier(stub, clock=clock)
+    with_a = ev.VerifyRequest("chute", "i1", vec.PLACEHOLDER_KEY, api_key="cpk_caller-a")
+    with_b = ev.VerifyRequest("chute", "i1", vec.PLACEHOLDER_KEY, api_key="cpk_caller-b")
+    without = ev.VerifyRequest("chute", "i1", vec.PLACEHOLDER_KEY)
+
+    async def run():
+        out = []
+        for request in (with_a, with_a, with_b, without, without):
+            out.append((await verifier.verify(request))[1])
+        return out
+
+    assert asyncio.run(run()) == [False, True, False, False, True]
+    assert stub.calls == 3
+    assert all("cpk_caller" not in repr(slot) for slot in verifier._entries)

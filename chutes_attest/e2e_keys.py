@@ -21,7 +21,8 @@ An instance is emitted only when its verification passed and the statement match
 its listing entry: ``workload.chute_id`` equal to the chute the keys are for (an instance of
 another chute listed under this one is refused whatever the intent pins), ``workload.instance_id``
 equal, ``keys.e2e_pubkey`` equal (and, when listed, ``keys.serving_spki_sha256``). Each entry
-carries ``valid_until = verified_at + max_age`` and is refused after it. Document
+carries ``valid_until``: ``max_age`` seconds after the request for its evidence (in file mode as
+in ``serve``), and is refused after it. Document
 (``chutes.e2e-verified-keys.v1``; a reader uses it only for requests to its ``chute_id``)::
 
     {"schema": "chutes.e2e-verified-keys.v1", "chute_id": ..., "verified_at": ISO-8601 Z,
@@ -50,7 +51,9 @@ import logging
 import os
 import re
 import secrets
+import stat
 import tempfile
+import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -71,6 +74,7 @@ MAX_LISTING_BYTES = 1024 * 1024
 MAX_REQUEST_BYTES = 8192
 _API_KEY_RE = re.compile(r"[\x21-\x7e]{1,4096}")
 logger = logging.getLogger(__name__)
+_monotonic = time.monotonic
 
 
 class EvidenceV2Disabled(RuntimeError):
@@ -240,8 +244,13 @@ async def verify_listed_instance(
     if not valid_e2e_pubkey(listed_key):
         return None, f"the listed E2E key is not a {E2E_PUBKEY_BYTES}-byte base64 key"
     nonce = secrets.token_hex(32)
+    # The entry's lifetime runs from the request for its evidence (``now``, default the clock),
+    # never from after the answer arrived; the statement, signed after the request (it names the
+    # nonce), is checked at the time the answer arrived.
+    requested_at = now or datetime.now(timezone.utc)
+    started = _monotonic()
     bundle = await fetch_bundle(client, entry["instance_id"], nonce)
-    moment = now or datetime.now(timezone.utc)
+    moment = requested_at + timedelta(seconds=_monotonic() - started)
     result = await verify_runtime_bundle(
         bundle,
         nonce=nonce,
@@ -288,7 +297,7 @@ async def verify_listed_instance(
         "serving_spki_sha256": result.serving_spki_sha256,
         "receipt_id": result.receipt_id,
         "statement_expires_at": iso_z(_parse_time(bundle["statement"]["expires_at"])),
-        "valid_until": iso_z(moment + timedelta(seconds=trust.max_age)),
+        "valid_until": iso_z(requested_at + timedelta(seconds=trust.max_age)),
     }, "verified"
 
 
@@ -535,13 +544,27 @@ async def handle_request(cache: VerifiedKeyCache, reader, writer) -> None:
             writer.close()
 
 
+SOCKET_MODE = 0o600
+
+
 async def serve(cache: VerifiedKeyCache, socket_path) -> asyncio.AbstractServer:
-    """Start the sidecar on ``socket_path`` (a stale socket file is replaced)."""
+    """Start the sidecar on ``socket_path`` (a stale socket file is replaced; any other file there
+    is refused). The socket is created with mode ``SOCKET_MODE`` (0600: only its owner connects),
+    under a process umask derived from it and restored right after: call it at start-up, before
+    other threads create files."""
     path = Path(socket_path)
-    if path.is_socket():
+    if path.exists() or path.is_symlink():
+        if not stat.S_ISSOCK(path.lstat().st_mode):
+            raise ValueError(f"{socket_path} exists and is not a socket")
         path.unlink()
-    return await asyncio.start_unix_server(
-        lambda reader, writer: handle_request(cache, reader, writer),
-        path=str(path),
-        limit=MAX_REQUEST_BYTES,
-    )
+    previous = os.umask(0o777 & ~SOCKET_MODE)
+    try:
+        server = await asyncio.start_unix_server(
+            lambda reader, writer: handle_request(cache, reader, writer),
+            path=str(path),
+            limit=MAX_REQUEST_BYTES,
+        )
+    finally:
+        os.umask(previous)
+    os.chmod(path, SOCKET_MODE)
+    return server

@@ -21,8 +21,10 @@ export const PLATFORM_TCB_ERROR = "No matching TCB level found";
 const AUDITED_PLATFORM_TCB_MESSAGES = new Set([PLATFORM_TCB_ERROR, `Verification failed: ${PLATFORM_TCB_ERROR}`]);
 export const TDX_TCB_EVALUATION_DATA_NUMBER_MIN = 19;
 export const TDX_COLLATERAL_MAX_AGE_DAYS = 30;
+const TDX_QUOTE_HEADER_LENGTH = 48;
 const TDX_V4_AUTH_LENGTH_OFFSET = 632;
-const TDX_V4_AUTH_DATA_OFFSET = 636;
+const TDX_V5_BODY_DESCRIPTOR_LENGTH = 6;
+const TDX_V5_BODIES: Record<number, number> = { 2: 584, 3: 648 };
 const ECDSA_SIGNATURE_AND_KEY_LENGTH = 128;
 const CERTIFICATION_DATA_HEADER_LENGTH = 6;
 const QE_REPORT_CERTIFICATION_DATA_TYPE = 6;
@@ -265,13 +267,29 @@ export function isAuditedPlatformTcbError(message: unknown, libraryVersion: unkn
   return libraryVersion === DCAP_QVL_AUDITED_VERSION && typeof message === "string" && AUDITED_PLATFORM_TCB_MESSAGES.has(message);
 }
 
+/** ``_tdx_auth_length_offset``: after a v4 quote's TD 1.0 report, or after the body a v5 quote's
+ * descriptor names (TD 1.0 or TD 1.5 report); any other version or body is refused. */
+function tdxAuthLengthOffset(raw: Uint8Array, view: DataView): number {
+  if (raw.length < 2) throw new TdxPolicyError("TDX quote is too short for its header");
+  const version = view.getUint16(0, true);
+  if (version === 4) return TDX_V4_AUTH_LENGTH_OFFSET;
+  if (version !== 5) throw new TdxPolicyError(`TDX quote version ${version} is not read (only v4 and v5)`);
+  if (raw.length < TDX_QUOTE_HEADER_LENGTH + TDX_V5_BODY_DESCRIPTOR_LENGTH) throw new TdxPolicyError("TDX quote v5 body descriptor is truncated");
+  const bodyType = view.getUint16(TDX_QUOTE_HEADER_LENGTH, true);
+  const bodySize = view.getUint32(TDX_QUOTE_HEADER_LENGTH + 2, true);
+  if (TDX_V5_BODIES[bodyType] !== bodySize) throw new TdxPolicyError(`TDX quote v5 body is type ${bodyType} of ${bodySize} bytes, not a TD report`);
+  return TDX_QUOTE_HEADER_LENGTH + TDX_V5_BODY_DESCRIPTOR_LENGTH + bodySize;
+}
+
 export function extractTdxV4QeIsvSvn(raw: Uint8Array): number {
   const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
-  if (raw.length < TDX_V4_AUTH_LENGTH_OFFSET + 4) throw new TdxPolicyError("TDX quote is too short for its authentication-data length");
-  const authLength = view.getUint32(TDX_V4_AUTH_LENGTH_OFFSET, true);
-  const authEnd = TDX_V4_AUTH_DATA_OFFSET + authLength;
+  const lengthOffset = tdxAuthLengthOffset(raw, view);
+  const authOffset = lengthOffset + 4;
+  if (raw.length < lengthOffset + 4) throw new TdxPolicyError("TDX quote is too short for its authentication-data length");
+  const authLength = view.getUint32(lengthOffset, true);
+  const authEnd = authOffset + authLength;
   if (authEnd > raw.length) throw new TdxPolicyError("TDX quote authentication data is truncated");
-  const outer = TDX_V4_AUTH_DATA_OFFSET + ECDSA_SIGNATURE_AND_KEY_LENGTH;
+  const outer = authOffset + ECDSA_SIGNATURE_AND_KEY_LENGTH;
   if (raw.length < outer + 6) throw new TdxPolicyError("TDX quote is missing QE report certification data");
   const certType = view.getUint16(outer, true);
   const bodyLength = view.getUint32(outer + 2, true);

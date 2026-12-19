@@ -16,7 +16,18 @@ import {
 } from "./evidence.js";
 import { pyEquals } from "./json.js";
 import { listRecord, matchRow, rowIdentity, imageDigest, type ImageDigests, type MeasurementList, type MeasurementRow } from "./measurements.js";
-import { appraise, gpuRecord, gpuVerdictSharedVm, tokenExpiry, type GpuAnswer, type GpuVerdict } from "./nras/nras.js";
+import {
+  appraise,
+  gpuAttested,
+  gpuModelRefusal,
+  gpuRecord,
+  gpuVerdictSharedVm,
+  HOPPER_FABRIC_GPUS,
+  reportNonceRefusal,
+  tokenExpiry,
+  type GpuAnswer,
+  type GpuVerdict,
+} from "./nras/nras.js";
 import type { Policy } from "./nras/policy.js";
 import * as rd from "./reportData.js";
 import { sha256, sha256Hex } from "./sha256.js";
@@ -315,7 +326,16 @@ export async function checkGpu(
   }
   const archs = evidence.gpuEvidence.map((e) => e.get("arch") ?? null);
   if (!archs.every((a) => pyEquals(a, archs[0]!))) return [failed("I7", "the GPU entries name more than one architecture"), null];
+  if (String(archs[0]).toUpperCase() === "HOPPER" && BigInt(row.gpuCount) !== BigInt(HOPPER_FABRIC_GPUS)) {
+    // Hopper passes only as a whole Protected-PCIe board: refused here, so NVIDIA is never asked
+    // about GPUs that cannot pass.
+    return [failed("I7", `row '${row.name}' has ${row.gpuCount} Hopper GPUs; Hopper passes only as a whole Protected-PCIe board of ${HOPPER_FABRIC_GPUS}`), null];
+  }
   if (!gpuReportsDecode(evidence)) return [failed("I7", "a GPU entry carries no base64 report"), null];
+  const wrongModel = gpuModelRefusal(evidence.gpuEvidence, row.expectedGpus);
+  if (wrongModel !== null) return [failed("I7", wrongModel), null];
+  const wrongNonce = reportNonceRefusal(evidence.gpuEvidence, toHex(challenge));
+  if (wrongNonce !== null) return [failed("I7", wrongNonce), null];
   if (answer === null) return [unproven("I7", `${count} GPUs and no NVIDIA answer for them`), null];
   const verdict = await appraise(evidence.gpuEvidence, toHex(challenge), answer, row.gpuCount, policy);
   const said = `GPU verdict by NVIDIA (NRAS), its tokens checked against NVIDIA's key set: ${verdict.detail.slice(0, 900)}`;
@@ -400,8 +420,27 @@ export function verdictRecord(v: InferenceVerdict): Record<string, unknown> {
     workload: v.workload,
     gpu: v.gpu === null ? null : gpuRecord(v.gpu),
     gpu_mode: v.gpu?.mode ?? null,
+    gpu_attested: verdictGpuAttested(v),
     detail: v.detail,
   };
+}
+
+/** ``InferenceVerdict.gpu_attested``: what a passed I7 attests; null when I7 did not pass. */
+export function verdictGpuAttested(v: InferenceVerdict): ReturnType<typeof gpuAttested> {
+  if (v.checks.I7.result !== PASS || v.gpu === null) return null;
+  return gpuAttested(v.gpu);
+}
+
+/** ``NVIDIA_PRECONDITION``: the checks that pass before NVIDIA is asked. */
+export const NVIDIA_PRECONDITION: CheckId[] = ["I1", "I2", "I3", "I4", "I5", "I6"];
+
+/**
+ * ``nvidia_may_be_asked``: whether NVIDIA may now be asked about the instance's GPUs, given the
+ * verdict computed without an answer. I1-I6 pass (the GPU evidence is what a verified TD signed,
+ * under the key binding) and I7 is unproven only for want of an answer.
+ */
+export function nvidiaMayBeAsked(v: InferenceVerdict): boolean {
+  return NVIDIA_PRECONDITION.every((id) => v.checks[id].result === PASS) && v.checks.I7.result === UNPROVEN && v.gpu === null;
 }
 
 function decide(checks: Record<CheckId, Check>): [InferenceVerdict["verdict"], string, Code] {

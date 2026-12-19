@@ -30,8 +30,10 @@ with that verifier's own appraisal code (the ``nvattest`` copies):
 1. the GPU evidence in canonical form: 1-64 entries of exactly ``certificate``, ``evidence`` and
    ``arch`` (one architecture), canonical base64, each certificate a PEM chain naming a device
    identity (``chain.chain_identity``), no certificate or identity twice;
-2. the recorded request is ``gpu_request`` of this evidence under ``n``, byte for byte, so NVIDIA
-   judged exactly these reports under this nonce;
+2. each report's SPDM request carries ``n`` (``report_nonce_refusal``, read here, not left to
+   NVIDIA's claim alone), and the recorded request is ``gpu_request`` of this evidence under
+   ``n``, byte for byte (at most ``MAX_REQUEST_BYTES``), so NVIDIA judged exactly these reports
+   under this nonce;
 3. NRAS answered HTTP 200 with ``[["JWT", <overall token>], {"GPU-<i>": <token>, ...}]``;
 4. ``policy.appraise_eat`` under the packaged policy (version 3, sha256 ``POLICY_SHA256``) with the
    recorded key set at the recorded time: every token verified through its key's ``x5c`` up to a
@@ -39,14 +41,19 @@ with that verifier's own appraisal code (the ``nvattest`` copies):
    nonce on every token, every per-GPU claim the policy requires, no NRAS warning;
 5. beyond the policy: the overall token and every GPU token are NRAS's (``iss`` is
    ``NRAS_ISSUER``), and the overall token's ``submods`` name each GPU's token by the sha256 of
-   its text;
+   its text; at the recorded time of the answer (within ``CLOCK_SKEW_SECONDS``) every token was
+   issued (``iat``, ``nbf``) and every certificate of each signing key's ``x5c`` is valid; and each
+   GPU's token names that GPU's leaf certificate (``ueid`` = its serial) and its identity
+   certificate's chip (``hwmodel``), the model ``gpu_model_refusal`` compared with the row;
 6. the rule for the GPUs' one architecture (step 1 refuses a mix; an architecture without a
    rule is refused here, before NVIDIA's answer is read), with ``expected_gpu_count`` the matched
    measurement row's ``gpu_count`` and the GPUs' device identity certificates:
 
    - HOPPER: ``policy.apply_gpu_mode_rules`` in mode ``ppcie-per-gpu``: exactly that many GPUs,
      distinct identities, and every GPU HOPPER and signing FEATURE_FLAG PPCIE
-     (OPAQUE_DATA_VERSION >= 1) and PROTECTED_PCIE_STATUS 0xaa;
+     (OPAQUE_DATA_VERSION >= 1) and PROTECTED_PCIE_STATUS 0xaa; and a whole Protected-PCIe board:
+     the row's count is ``HOPPER_FABRIC_GPUS`` (8) and every GPU signs (SWITCH_PDI) links to the
+     same ``HOPPER_FABRIC_SWITCHES`` (4) distinct NVSwitches;
    - BLACKWELL: the same count and distinct-identity rules (the policy's own, as
      ``ppcie-per-gpu``'s ``gpu_count: "expected"`` and ``distinct_device_certificates`` apply
      them), then ``policy.apply_gpu_mode_rules`` in mode ``nvle`` as audited: every GPU BLACKWELL
@@ -135,6 +142,33 @@ SINGLE_GPU_RULES: dict[str, Any] = {
     "distinct_device_certificates": True,
 }
 ONE_GPU_LABEL = f"{NVLE_MODE} (one GPU, {SPT})"
+# The device model of each Chutes GPU type (a measurement row's ``expected_gpus``): the chip its
+# device identity certificate names (the first word of the common name, which NRAS signs as
+# ``hwmodel``) and, from Blackwell on, the chip its report's ``CHIP_INFO`` names (None: Hopper
+# reports carry none). A GPU of another model than the row's types fails I7 (``gpu_model_refusal``).
+GPU_MODELS: dict[str, tuple[str, str | None]] = {
+    "h100": ("GH100", None),
+    "h100_nvl": ("GH100", None),
+    "h100_sxm": ("GH100", None),
+    "h800": ("GH100", None),
+    "h200": ("GH100", None),
+    "h20": ("GH100", None),
+    "b200": ("GB100", "GB100"),
+    "b300": ("GB110", "GB110"),
+    "pro_6000": ("GB20X", "GB202"),
+    "5090": ("GB20X", "GB202"),
+}
+# Hopper's ``ppcie-per-gpu`` takes a whole Protected-PCIe board: exactly ``HOPPER_FABRIC_GPUS``
+# GPUs, each signing (``SWITCH_PDI``) links to the same ``HOPPER_FABRIC_SWITCHES`` distinct
+# NVSwitches. The NVSwitches' own reports are not appraised (``SWITCH_EVIDENCE``).
+HOPPER_FABRIC_GPUS = 8
+HOPPER_FABRIC_SWITCHES = 4
+# The SPDM GET_MEASUREMENTS request's nonce (bytes 4-35 of each report).
+SPDM_NONCE_START = 4
+SPDM_NONCE_END = 36
+# The clock difference allowed between NRAS and the recorded time of its answer, for the tokens'
+# ``iat`` and ``nbf`` and the signing certificates' validity at that time.
+CLOCK_SKEW_SECONDS = 60
 # ``SCOPE_TEXTS``' key for the one-GPU form's sentence: a sentence key, not a mode (the verdict's
 # mode stays ``nvle``).
 NVLE_ONE_GPU = "nvle-one-gpu"
@@ -262,8 +296,8 @@ def _entries(gpu_evidence: Any) -> list[Mapping[str, Any]]:
 
 def gpu_request(gpu_evidence: Sequence[Mapping[str, Any]], nonce: str) -> bytes:
     """The ``gpu_verdict`` request body (module docstring) for these GPU entries under ``nonce``
-    (``n`` in lower-case hex). Raises ``GpuVerdictError`` for entries that are not in
-    canonical form."""
+    (``n`` in lower-case hex), at most ``MAX_REQUEST_BYTES``. Raises ``GpuVerdictError`` for
+    entries that are not in canonical form, or a body over the limit."""
     if not isinstance(nonce, str) or not NONCE_HEX.fullmatch(nonce):
         raise GpuVerdictError("the GPU nonce is not 64 lower-case hex characters")
     entries = _entries(gpu_evidence)
@@ -276,7 +310,67 @@ def gpu_request(gpu_evidence: Sequence[Mapping[str, Any]], nonce: str) -> bytes:
         "arch": entries[0]["arch"],
         "claims_version": CLAIMS_VERSION,
     }
-    return json.dumps(payload).encode("utf-8")
+    body = json.dumps(payload).encode("utf-8")
+    if len(body) > MAX_REQUEST_BYTES:
+        raise GpuVerdictError(f"the NRAS request would exceed {MAX_REQUEST_BYTES} bytes")
+    return body
+
+
+def report_nonce_refusal(gpu_evidence: Sequence[Mapping[str, Any]], nonce: str) -> str | None:
+    """Why the GPU reports do not answer ``nonce`` (``n`` in hex), or None: each report's SPDM
+    GET_MEASUREMENTS request (its first ``spdm.REQUEST_LENGTH`` bytes) carries the nonce at bytes
+    4-35, checked here and not left to NVIDIA's ``report-nonce-match`` claim alone."""
+    expected = bytes.fromhex(nonce) if isinstance(nonce, str) and NONCE_HEX.fullmatch(nonce) else None
+    if expected is None:
+        return "the GPU nonce is not 64 lower-case hex characters"
+    for index, entry in enumerate(gpu_evidence):
+        try:
+            report = base64.b64decode(entry["evidence"], validate=True)
+        except (binascii.Error, ValueError, TypeError, KeyError):
+            return f"GPU {index} carries no base64 report"
+        if len(report) < SPDM_NONCE_END or report[SPDM_NONCE_START:SPDM_NONCE_END] != expected:
+            return f"GPU {index}'s report does not answer the key binding (SPDM request nonce)"
+    return None
+
+
+def _identity_chip(identity: Any) -> str:
+    """The chip the device identity certificate names: its common name's first word
+    (``GH100 A01 GSP BROM``: GH100)."""
+    words = str(identity.identity_certificate_cn).split()
+    return words[0] if words else ""
+
+
+def gpu_model_refusal(
+    gpu_evidence: Sequence[Mapping[str, Any]], gpu_types: Sequence[str]
+) -> str | None:
+    """Why these GPUs are not of the row's GPU types (``gpu_types``, a measurement row's
+    ``expected_gpus``), or None. Each GPU's device identity certificate must name the chip of one
+    of the types (``GPU_MODELS``) and, for a type with a ``CHIP_INFO``, its report must name that
+    chip exactly once. Read from the evidence before NVIDIA is asked; after NVIDIA's answer,
+    ``appraise`` requires each GPU's NRAS-signed ``hwmodel`` to be that identity's chip, and the
+    report is the one NVIDIA verified the device's signature on."""
+    _policy, _jwks, chain_module, spdm_module, _environment = _nvattest()
+    wanted = [GPU_MODELS.get(str(name).lower()) for name in gpu_types]
+    for index, entry in enumerate(gpu_evidence):
+        try:
+            identity = chain_module.chain_identity(
+                base64.b64decode(entry["certificate"], validate=True)
+            )
+            report = spdm_module.parse_gpu_report(
+                base64.b64decode(entry["evidence"], validate=True)
+            )
+        except (*_UNREADABLE, binascii.Error) as exc:
+            return f"GPU {index}'s certificate chain or report cannot be read: {str(exc)[:200]}"
+        model, chip = _identity_chip(identity), report.chip_name
+        if not any(
+            known is not None and known[0] == model and known[1] in (None, chip)
+            for known in wanted
+        ):
+            return (
+                f"GPU {index} is a {ascii(model)[:40]} (CHIP_INFO {ascii(chip)[:40]}), not a GPU "
+                f"of the row's types {sorted(str(name) for name in gpu_types)}"
+            )
+    return None
 
 
 # ------------------------------------------------------------------------------ the policy
@@ -354,6 +448,20 @@ class GpuVerdict:
         if self.one_gpu:
             return SCOPE_TEXTS[NVLE_ONE_GPU] if self.result == "pass" else None
         return SCOPE_TEXTS.get(self.mode)
+
+    def attested(self) -> dict[str, Any] | None:
+        """For a passed verdict, what it attests: ``{"attested": n, "of": N, "mode": mode,
+        "one_gpu": bool}``, n GPUs attested of the matched row's N, under the rule ``mode``
+        (``nvle`` for both Blackwell forms; ``one_gpu`` names the one-GPU form). None otherwise.
+        A client sets its own policy on it (a pod on 1 of 8 GPUs, say)."""
+        if self.result != "pass" or self.mode is None:
+            return None
+        return {
+            "attested": self.gpu_count,
+            "of": self.expected_gpu_count,
+            "mode": self.mode,
+            "one_gpu": self.one_gpu,
+        }
 
     def record(self) -> dict[str, Any] | None:
         """What an instance verdict records of the GPU appraisal: None when NVIDIA's answer was
@@ -485,6 +593,83 @@ def _token_claims(token: str) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def time_refusal(
+    tokens: Sequence[str], jwks_document: Any, kids: Sequence[str], at: int
+) -> tuple[str, str] | None:
+    """``(result, why)`` when NVIDIA's verified tokens were not valid at ``at`` (the recorded time
+    of the answer, in Unix seconds), or None. Each token's ``iat`` and its ``nbf`` (when it has
+    one) must be no later than ``at``, and every certificate of each signing key's ``x5c`` valid at
+    ``at``, each within ``CLOCK_SKEW_SECONDS``. A token or certificate not yet valid at ``at`` is
+    ``unavailable`` (the local clock is behind NVIDIA's: no verdict); a certificate no longer
+    valid, or a malformed time, is ``fail``. (The token verification itself checks the
+    certificates at the token's own ``iat``.)"""
+    jwks_module = _nvattest()[1]
+    for token in tokens:
+        claims = _token_claims(token)
+        for name in ("iat", "nbf"):
+            value = claims.get(name)
+            if name == "nbf" and value is None:
+                continue
+            if type(value) is not int:
+                return "fail", f"an NRAS token's {name} is not an integer"
+            if value > at + CLOCK_SKEW_SECONDS:
+                return (
+                    "unavailable",
+                    f"an NRAS token's {name} is after the time of its answer: the local clock is "
+                    "behind NVIDIA's",
+                )
+    for kid in kids:
+        try:
+            certificates, _digests = jwks_module._certificates(
+                jwks_module._key_for(jwks_document, kid), kid
+            )
+        except jwks_module.TokenError as exc:
+            return "fail", f"the key of an NRAS token cannot be read again: {exc}"
+        for position, certificate in enumerate(certificates):
+            before = int(certificate.not_valid_before_utc.timestamp())
+            after = int(certificate.not_valid_after_utc.timestamp())
+            where = f"x5c[{position}] of NRAS key {ascii(kid)[:40]}"
+            if at < before - CLOCK_SKEW_SECONDS:
+                return (
+                    "unavailable",
+                    f"{where} is not yet valid at the time of the answer: the local clock is "
+                    "behind NVIDIA's",
+                )
+            if at > after + CLOCK_SKEW_SECONDS:
+                return "fail", f"{where} is no longer valid at the time of the answer"
+    return None
+
+
+def device_binding_refusal(
+    claims: Sequence[Mapping[str, Any]], identities: Sequence[Any]
+) -> str | None:
+    """Why a GPU's verified token does not name that GPU, or None: each token's ``ueid`` is its
+    leaf certificate's serial and its ``hwmodel`` its identity certificate's chip (the model
+    ``gpu_model_refusal`` compared with the row). ``claims`` are the devices' recorded claims, in
+    the order of ``identities``."""
+    for index, (device, identity) in enumerate(zip(claims, identities)):
+        if device.get("ueid") is None or device.get("ueid") != identity.leaf_certificate_serial:
+            return f"GPU {index}'s token does not name its leaf certificate (ueid)"
+        if device.get("hwmodel") != _identity_chip(identity):
+            return (
+                f"GPU {index}'s token names model {ascii(device.get('hwmodel'))[:40]}, not its "
+                f"identity certificate's {ascii(_identity_chip(identity))[:40]}"
+            )
+    return None
+
+
+def hopper_fabric_refusal(reports: Sequence[Any]) -> str | None:
+    """Why these parsed Hopper GPU reports are not one Protected-PCIe board, or None: every GPU
+    signs (``SWITCH_PDI``) links to the same ``HOPPER_FABRIC_SWITCHES`` distinct NVSwitches."""
+    fabrics = {report.switch_pdi_set() for report in reports}
+    if len(fabrics) != 1 or len(next(iter(fabrics))) != HOPPER_FABRIC_SWITCHES:
+        return (
+            f"the {len(reports)} HOPPER GPUs do not each sign links to the same "
+            f"{HOPPER_FABRIC_SWITCHES} NVSwitches (SWITCH_PDI): not one Protected-PCIe board"
+        )
+    return None
+
+
 def token_expiry(body: bytes) -> int | None:
     """The ``exp`` of the overall token in an NRAS answer ``appraise`` passed, or None when it
     cannot be read. Read only after the appraisal verified the token."""
@@ -561,6 +746,9 @@ def appraise(
                 ) from None
         if len(set(certificates)) != len(certificates):
             raise _Refused("fail", "the GPU evidence repeats a device certificate")
+        refused_nonce = report_nonce_refusal(gpu_evidence, nonce)
+        if refused_nonce is not None:
+            raise _Refused("fail", refused_nonce)
         if bytes(answer.request) != expected:
             raise _Refused(
                 "fail",
@@ -577,6 +765,12 @@ def appraise(
                 f"{PPCIE_PER_GPU_MODE}, BLACKWELL: {NVLE_MODE})",
             )
         state["mode"] = mode
+        if mode == PPCIE_PER_GPU_MODE and expected_gpu_count != HOPPER_FABRIC_GPUS:
+            raise _Refused(
+                "fail",
+                f"mode {mode} takes a whole Protected-PCIe board of {HOPPER_FABRIC_GPUS} Hopper "
+                f"GPUs; the row's GPU count is {expected_gpu_count!r}",
+            )
         # 3. NVIDIA's answer and the key set.
         if answer.status is None:
             raise _Refused("unavailable", f"NRAS gave no answer ({answer.error or 'no detail'})")
@@ -634,6 +828,22 @@ def appraise(
         for name, token in sorted(detached.items()):
             if not isinstance(submods, dict) or submods.get(name) != _digest_of(token):
                 raise _Refused("fail", f"the overall token's digest of {name} is not its token's")
+        # 5b. At the time of the answer: every token issued (``iat``, ``nbf``) and every signing
+        # key's certificates valid; each GPU's token names its own leaf certificate (``ueid`` = the
+        # leaf's serial) and its identity's chip (``hwmodel``).
+        refused_time = time_refusal(
+            [overall, *(token for _name, token in sorted(detached.items()))],
+            answer.keys.document,
+            appraisal.eat["kids"],
+            answer.answered_at,
+        )
+        if refused_time is not None:
+            raise _Refused(*refused_time)
+        refused_binding = device_binding_refusal(
+            [device.claims for device in appraisal.devices], identities
+        )
+        if refused_binding is not None:
+            raise _Refused("fail", refused_binding)
         # 6. The rule for the GPUs' architecture.
         try:
             parsed = [spdm_module.parse_gpu_report(report) for report in reports]
@@ -654,6 +864,9 @@ def appraise(
             raise _Refused("fail", str(exc)) from None
         except environment.MisconfiguredError as exc:  # pragma: no cover - checked above
             raise _Refused("unavailable", str(exc)) from None
+        refused_fabric = hopper_fabric_refusal(parsed) if mode == PPCIE_PER_GPU_MODE else None
+        if refused_fabric is not None:
+            raise _Refused("fail", refused_fabric)
     except _Refused as refused:
         return verdict(refused.result, refused.detail)
     claims = [device.claims for device in appraisal.devices]
@@ -676,7 +889,8 @@ def appraise(
             f"{counted}its own device certificate, switch evidence absent",
         )
     signed = (
-        f"{count} HOPPER GPUs signing PPCIE and 0xaa"
+        f"{count} HOPPER GPUs signing PPCIE and 0xaa and links to the same "
+        f"{HOPPER_FABRIC_SWITCHES} NVSwitches"
         if mode == PPCIE_PER_GPU_MODE
         else f"{count} BLACKWELL GPUs signing MPT (not 0xaa)"
     )
@@ -708,10 +922,15 @@ __all__ = [
     "GpuVerdictError",
     "apply_gpu_rule",
     "appraise",
+    "device_binding_refusal",
+    "gpu_model_refusal",
     "gpu_request",
+    "hopper_fabric_refusal",
     "load_policy",
     "one_gpu_form",
     "parse_gpu_keys",
+    "report_nonce_refusal",
     "shared_vm",
+    "time_refusal",
     "token_expiry",
 ]

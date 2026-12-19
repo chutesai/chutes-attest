@@ -11,6 +11,7 @@ verify them offline (no network) and mutate them one field at a time.
 | `h200-1.5.0/` | an 8x H200 instance on a 1.5.0 VM image (unbound report data), recorded 2026-11-29 with its `/e2e/instances` listing |
 | `h200-1.6.0/` | an 8x H200 instance with 4 NVSwitches on a 1.6.0 VM image (bound report data and workload), 2026-12-18 |
 | `pro6000-1.5.0-one-gpu/` | a one-GPU RTX PRO 6000 (Blackwell, SPT) pod on an 8-GPU 1.5.0 VM, 2026-12-18 |
+| `gpu-models.json` | GPU 0's evidence entry (certificate chain and report, as served) of an 8x B200 and an 8x B300 instance, from the chute-wide evidence of 2026-12-19: the device models the GPU model check reads |
 
 Each case directory holds:
 

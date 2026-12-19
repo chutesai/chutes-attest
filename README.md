@@ -284,8 +284,10 @@ assert verdict.admitted, verdict.detail
 ```
 
 The library opens no connection: the caller fetches the evidence, the measurement list, Intel's
-collateral and NVIDIA's answer and passes the bytes in. A verdict is `pass` only when every check
-passes:
+collateral and NVIDIA's answer and passes the bytes in. A caller that asks NVIDIA computes the
+verdict without an answer (`gpu=None`) first and asks only when `nvidia_may_be_asked(verdict)` is
+true (I1-I6 pass: NVIDIA is sent only GPU evidence a verified TD signed), then computes it again
+with the answer. A verdict is `pass` only when every check passes:
 
 | Check | What it verifies |
 |---|---|
@@ -295,13 +297,16 @@ passes:
 | I6 measurement | MRTD and RTMR0-3 equal a row of the measurement list |
 | I4 key binding | REPORTDATA[0:32] binds `n` in the layout of the matched row's VM image version |
 | I5 responder | REPORTDATA[32:64] binds the attestation service's RSA key, whose signature covers the nonce, the quote, the GPU evidence and (from 1.6.0) the workload |
-| I7 GPU | NVIDIA's Remote Attestation Service verdict on every GPU under `n`, its tokens checked against NVIDIA's keys, and the confidential-computing mode rule for the GPUs' architecture and the row's GPU count |
+| I7 GPU | every GPU is of the model of one of the row's GPU types (its identity certificate's chip, and from Blackwell on its report's `CHIP_INFO`) and its report's SPDM request carries `n`; NVIDIA's Remote Attestation Service verdict on every GPU under `n`, its tokens checked against NVIDIA's keys and valid at the time of the answer, each GPU token naming that GPU's leaf certificate (`ueid`) and model (`hwmodel`); and the confidential-computing mode rule for the GPUs' architecture and the row's GPU count (Hopper: a whole Protected-PCIe board, 8 GPUs each signing links to the same 4 NVSwitches) |
 | P8 workload | from VM image 1.6.0: the attested chute is the one you asked for, the launch config is the listed one, and optionally the image digest is the one `GET /chutes/image_digests` lists for the listed version |
 
 What a pass means: the key was bound, for your nonce, into a quote by the attestation service of
 a TD on genuine Intel TDX hardware, running a VM image whose measurements are a row of the list you
 chose, with NVIDIA's verdict on its GPUs; for VM images from 1.6.0, the attestation service also
-named this chute, launch config and image.
+named this chute, launch config and image. `verdict.gpu_attested` (and the record's
+`gpu_attested`) says what NVIDIA's verdict covers: `{"attested": n, "of": N, "mode", "one_gpu"}`,
+n GPUs of the matched row's N (1 of 8 for a pod on one GPU of a shared VM), so a client can set its
+own policy on it.
 
 Limits:
 
@@ -311,8 +316,13 @@ Limits:
   the instance serves is not attested (`require_workload_binding=True` refuses them).
 - A pass does not say which code the chute's image runs, so it does not prove that the private key
   never leaves the TD.
-- NVSwitch evidence is bound into the quote from 1.6.0 but not appraised by NVIDIA here; a one-GPU
+- NVSwitch evidence is bound into the quote from 1.6.0 but not appraised by NVIDIA here: on Hopper
+  the GPUs' own signed links show one board of 4 NVSwitches, not the switches' state. A one-GPU
   pod's verdict covers its own GPU, not the VM's other GPUs or the other pods sharing the VM.
+- Hopper passes only as a whole 8-GPU board: a row of another count of Hopper GPUs (the list's
+  7-GPU H200 rows) never passes, and NVIDIA is not asked about it.
+- Hopper GPUs of one chip (GH100: H100, H200, H800, H20) are not told apart: a row's Hopper type is
+  checked to the chip.
 - Intel TDX only: evidence of any other TEE type is refused (request it with `include_amd=false`).
 
 ## In the browser
@@ -360,7 +370,8 @@ HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
   workload (1.6.0 and later); `version` only with `--pin-image-digests`.
 - An optional `Authorization: Bearer <API key>` header is sent only on that request's fetch of the
   instance's own evidence (`GET /instances/{id}/evidence`), when the chute's answer does not name
-  the instance; never on the chute-wide route, never logged or cached. Without it the sidecar
+  the instance; never on the chute-wide route, never logged or stored (answers are kept per caller,
+  by the key's SHA-256, so one caller's answer never answers another). Without it the sidecar
   uses its own key (`--api-key-env`), if it has one. An instance the chute's answer names as
   failed or excluded is `unavailable`.
 - The answer is HTTP 200:
@@ -369,8 +380,14 @@ HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
   {"api": "chutes.e2e-verifier.v1", "verified": true, "code": "ok", "reason": "...",
    "valid_until": "2026-12-18T23:42:54Z", "verified_at": "2026-12-18T23:27:54Z",
    "profile": "inference-v1", "measurement": {"name": "...", "version": "1.6.0"},
-   "gpu_mode": "ppcie-per-gpu", "layout": "bound", "cached": false}
+   "gpu_mode": "ppcie-per-gpu",
+   "gpu": {"attested": 8, "of": 8, "mode": "ppcie-per-gpu", "one_gpu": false},
+   "layout": "bound", "cached": false}
   ```
+
+  `gpu` (a pass with the GPU check on; else null) says what NVIDIA's verdict covers: `attested`
+  GPUs of the matched measurement row's `of` (1 of 8 for a pod on one GPU of a shared VM), under
+  the rule `mode`; a client may set its own policy on it.
 
   Encrypt to the key only when `verified` is true, and only until `valid_until`. `code` is `ok`
   or the reason it is not: `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`,
@@ -404,7 +421,8 @@ answers `timeout`. A request head must arrive within 5 s. The socket is created 
 - `chutes-attest e2e-keys` verifies a chute's instances through a validator's evidence-v2 relay
   (the runtime statement the guest agent signs, in receipt mode) and writes only their attested
   E2E keys to a file (`--serve` answers on a Unix socket instead, with an unversioned
-  `GET /verify`). It works only against a validator that serves evidence v2; `api.chutes.ai` does
+  `GET /verify`; the socket is created with mode 0600, for its owner only). An entry is valid for
+  `--max-age` seconds from the request for its evidence. It works only against a validator that serves evidence v2; `api.chutes.ai` does
   not, so there it refuses every instance. For `api.chutes.ai` use `e2e-verifier`.
 - `chutes-attest verify-platform-contract` checks a platform contract, the platform measurements
   Chutes serves for VM images that customers bring themselves: it verifies the release receipt the

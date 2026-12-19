@@ -6,10 +6,10 @@ import { utf8Encode } from "./bytes.js";
 import {
   CHECKS,
   PROFILE,
+  nvidiaMayBeAsked,
+  verdictGpuAttested,
   verdictRecord,
   verifyInferenceInstance,
-  checkKeyBinding,
-  checkMeasurement,
   offlineQuoteVerifier,
   type Check,
   type CheckId,
@@ -120,6 +120,9 @@ export interface InstanceResult {
     layout: "bound" | "unbound" | null;
     measurement: { name: string; version: string } | null;
     gpuMode: string | null;
+    /** What NVIDIA's verdict covers on a pass: ``attested`` GPUs of the matched row's ``of`` (1 of
+     * 8 for a pod on one GPU of a shared VM), under the rule ``mode`` (null otherwise). */
+    gpu: ReturnType<typeof verdictGpuAttested>;
     /** What the GPU check did not cover (NVIDIA's scope for the rule applied). */
     gpuScope: string | null;
     sharedVm: string | null;
@@ -159,6 +162,7 @@ function refusal(code: Code, reason: string, gpuOff: boolean): InstanceResult {
       layout: null,
       measurement: null,
       gpuMode: gpuOff ? "off" : null,
+      gpu: null,
       gpuScope: null,
       sharedVm: null,
       workload: null,
@@ -187,6 +191,7 @@ export function answerFor(verdict: InferenceVerdict, gpuOff: boolean): InstanceR
       layout: verdict.layout,
       measurement: verdict.measurement === null ? null : { name: verdict.measurement.name, version: verdict.measurement.version },
       gpuMode: gpuOff ? "off" : (verdict.gpu?.mode ?? null),
+      gpu: verified ? verdictGpuAttested(verdict) : null,
       gpuScope: verdict.gpu === null ? null : gpuScopeText(verdict.gpu),
       sharedVm: verdict.gpu === null ? null : gpuVerdictSharedVm(verdict.gpu),
       workload: verdict.workload,
@@ -229,6 +234,7 @@ async function nvidiaAnswer(
   options: VerifyOptions,
   cache: VerifierCache,
   nowMs: number,
+  startedAt: number,
 ): Promise<GpuAnswer> {
   let body: Uint8Array;
   try {
@@ -250,8 +256,9 @@ async function nvidiaAnswer(
   } catch (error) {
     return { request: body, status: null, body: new Uint8Array(0), answeredAt: 0, keys: null, error: (error as Error).message };
   }
-  // The answer is judged at the verification's time (``options.now``, default the clock).
-  const answeredAt = Math.floor(nowMs / 1000);
+  // The answer is judged at the time it arrived: the verification's time (``options.now``, default
+  // the clock at the start) plus the time spent since.
+  const answeredAt = Math.floor((nowMs + (Date.now() - startedAt)) / 1000);
   let keys: GpuKeys | null = null;
   if (status === 200) {
     const kids = kidsOf(answer) ?? new Set<string>();
@@ -303,17 +310,11 @@ async function collateralFor(raw: Uint8Array, options: VerifyOptions, cache: Ver
   return fetched.collateralJson;
 }
 
-function keyBound(evidence: Evidence, measurements: MeasurementList, nonce: string, e2ePubkey: string): boolean {
-  const [, row] = checkMeasurement(evidence.quote, measurements);
-  if (row === null) return true;
-  const [check] = checkKeyBinding(evidence, row, nonce, e2ePubkey, keyBinding);
-  return check.result !== "fail";
-}
-
 async function run(evidence: InstanceEvidence, options: VerifyOptions): Promise<InstanceResult> {
   const gpuOff = options.gpu === "off";
   const cache = options.cache ?? createVerifierCache();
-  const nowMs = ms(options.now, Date.now());
+  const startedAt = Date.now();
+  const nowMs = ms(options.now, startedAt);
   const measurements = options.measurements instanceof Uint8Array ? parseMeasurements(options.measurements, "live") : options.measurements;
   const digests =
     options.imageDigests === undefined || options.imageDigests === null
@@ -352,17 +353,7 @@ async function run(evidence: InstanceEvidence, options: VerifyOptions): Promise<
     parsed = null;
   }
   const collateral = parsed === null ? null : await collateralFor(parsed.quote.raw, options, cache);
-  let gpu: GpuAnswer | null = null;
-  if (!gpuOff && parsed !== null && parsed.gpuEvidence.length && keyBound(parsed, measurements, options.nonce, options.e2ePubkey)) {
-    let challenge: string | null;
-    try {
-      challenge = Array.from(keyBinding(options.nonce, options.e2ePubkey), (b) => b.toString(16).padStart(2, "0")).join("");
-    } catch {
-      challenge = null;
-    }
-    if (challenge !== null) gpu = await nvidiaAnswer(parsed.gpuEvidence, challenge, options, cache, nowMs);
-  }
-  const verdict = await verifyInferenceInstance(input, {
+  const verify = (gpu: GpuAnswer | null): Promise<InferenceVerdict> => verifyInferenceInstance(input!, {
     nonce: options.nonce,
     chuteId: evidence.chuteId,
     instanceId: evidence.instanceId,
@@ -385,6 +376,13 @@ async function run(evidence: InstanceEvidence, options: VerifyOptions): Promise<
       minTcbEvaluationDataNumber: options.minTcbEvaluationDataNumber,
     }),
   });
+  // Every other check first; NVIDIA (through the fetcher) is asked only about the GPU evidence a
+  // verified TD signed (``nvidiaMayBeAsked``), then the verdict is computed with its answer.
+  let verdict = await verify(null);
+  if (!gpuOff && parsed !== null && nvidiaMayBeAsked(verdict)) {
+    const challenge = Array.from(keyBinding(options.nonce, options.e2ePubkey), (b) => b.toString(16).padStart(2, "0")).join("");
+    verdict = await verify(await nvidiaAnswer(parsed.gpuEvidence, challenge, options, cache, nowMs, startedAt));
+  }
   if (verdict.verdict === "pass" && verdict.validUntil <= nowMs) {
     return refusal("unavailable", `the evidence fetched at ${new Date(fetchedAt).toISOString()} is past its validity (maxAge, collateral or NVIDIA's token)`, gpuOff);
   }

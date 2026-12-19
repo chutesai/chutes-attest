@@ -3,13 +3,34 @@
 
 import { describe, expect, it } from "vitest";
 import { b64decodeValidate, b64encode } from "../src/b64.js";
-import { CHECKS, PROFILE, verdictRecord, type QuoteVerifier } from "../src/checks.js";
+import { CHECKS, PROFILE, checkGpu, nvidiaMayBeAsked, verdictRecord, type QuoteVerifier } from "../src/checks.js";
+import { parseChuteEvidence } from "../src/chuteEvidence.js";
+import { matchRow } from "../src/measurements.js";
+import { utf8Encode } from "../src/bytes.js";
 import { ChuteEvidenceError } from "../src/chuteEvidence.js";
 import { keyBinding } from "../src/common.js";
 import { parseTdxQuote } from "../src/evidence.js";
 import { JsonObject, dumps, parse } from "../src/json.js";
 import { parseCertificate } from "../src/x509.js";
-import { POLICY_SHA256, parseGpuKeys, tokenExpiry } from "../src/nras/nras.js";
+import { readFileSync } from "node:fs";
+import {
+  appraise,
+  CLOCK_SKEW_SECONDS,
+  deviceBindingRefusal,
+  gpuModelRefusal,
+  gpuRequest,
+  hopperFabricRefusal,
+  MAX_REQUEST_BYTES,
+  POLICY_SHA256,
+  parseGpuKeys,
+  reportNonceRefusal,
+  timeRefusal,
+  tokenExpiry,
+} from "../src/nras/nras.js";
+import { chainIdentity } from "../src/nras/chain.js";
+import type { JsonValue } from "../src/json.js";
+import { parseGpuReport, switchPdiSet } from "../src/nras/spdm.js";
+import { extractTdxV4QeIsvSvn, TdxPolicyError } from "../src/tdx/policy.js";
 import * as rd from "../src/reportData.js";
 import { obj } from "../src/json.js";
 import { toHex } from "../src/bytes.js";
@@ -389,5 +410,169 @@ describe("valid_until", () => {
   });
   it("max_age must be a positive number of seconds", async () => {
     await expect(vec.verify(bound(), { maxAge: 0 })).rejects.toThrow();
+  });
+});
+
+describe("the GPUs' model, board and answer (as chutes_attest/inference_evidence/nras.py)", () => {
+  const gpus = (c: vec.Case) => vec.entry(c).get("gpu_evidence") as JsonObject[];
+  const hex = (bytes: Uint8Array) => toHex(bytes);
+
+  it("reads the model from the identity certificate's chip and the report's CHIP_INFO", () => {
+    const pod = gpus(vec.load("pro6000-1.5.0-one-gpu"));
+    const hopper = gpus(bound());
+    expect(gpuModelRefusal(pod, ["pro_6000"])).toBeNull();
+    expect(gpuModelRefusal(pod, ["b200", "pro_6000"])).toBeNull();
+    expect(gpuModelRefusal(pod, ["b200"])).toContain("GB20X");
+    expect(gpuModelRefusal(hopper, ["h200"])).toBeNull();
+    expect(gpuModelRefusal(hopper, ["no-such-type"])).not.toBeNull();
+    const models = parse(readFileSync(`${vec.ASSETS}gpu-models.json`, "utf8")) as JsonObject;
+    const of = (name: string) => (models.get(name) as JsonObject).get("gpu_evidence") as JsonObject[];
+    expect(gpuModelRefusal(of("b200"), ["b200"])).toBeNull();
+    expect(gpuModelRefusal(of("b300"), ["b300"])).toBeNull();
+    expect(gpuModelRefusal(of("b200"), ["b300", "pro_6000"])).toContain("not a GPU of the row's types");
+    expect(gpuModelRefusal(of("b300"), ["b200", "pro_6000"])).toContain("not a GPU of the row's types");
+    expect(gpuModelRefusal(pod, ["b200", "b300"])).toContain("not a GPU of the row's types");
+  });
+
+  it("refuses a Hopper row of another count than a whole board", async () => {
+    for (const c of [bound(), unbound()]) {
+      const seven = gpus(c).slice(0, 7);
+      const answer = vec.gpuAnswer(c, { request: gpuRequest(seven, hex(c.n)) });
+      const verdict = await appraise(seven, hex(c.n), answer, 7);
+      expect([verdict.result, verdict.detail.includes("Protected-PCIe board of 8")]).toEqual(["fail", true]);
+      for (const count of [7, 9]) {
+        const verdict = await appraise(gpus(c), hex(c.n), vec.gpuAnswer(c), count);
+        expect(verdict.result).toBe("fail");
+        expect(verdict.detail).toContain("Protected-PCIe board of 8");
+      }
+      expect((await appraise(gpus(c), hex(c.n), vec.gpuAnswer(c), 8)).result).toBe("pass");
+    }
+  });
+
+  it("refuses a Hopper row of seven before NVIDIA is asked", async () => {
+    for (const c of [bound(), unbound()]) {
+      const body = new JsonObject([
+        ["evidence", [vec.entry(c)]],
+        ["failed_instance_ids", []],
+        ["excluded_instance_ids", []],
+      ]);
+      const evidence = parseChuteEvidence(utf8Encode(dumps(body), true), c.chuteId).entries[0]!;
+      const row = matchRow(vec.measurementList(), evidence.quote)!;
+      for (const [gpusOf, count] of [
+        [evidence.gpuEvidence.slice(0, 7), 7],
+        [evidence.gpuEvidence, 9],
+      ] as const) {
+        const [check, verdict] = await checkGpu({ ...evidence, gpuEvidence: [...gpusOf] }, { ...row, gpuCount: count }, c.n, null);
+        expect([check.result, verdict, check.detail.includes("board of 8")]).toEqual(["fail", null, true]);
+      }
+      expect((await checkGpu(evidence, row, c.n, null))[0].result).toBe("unproven");
+    }
+  });
+
+  it("reads each Hopper GPU's signed links to the same four switches", () => {
+    const reports = gpus(bound()).map((g) => parseGpuReport(b64decodeValidate(g.get("evidence") as string)));
+    expect(new Set(reports.map((r) => switchPdiSet(r).join(","))).size).toBe(1);
+    expect(switchPdiSet(reports[0]!).length).toBe(4);
+    expect(hopperFabricRefusal(reports)).toBeNull();
+    const other = { ...reports[0]!, switchPdis: [...reports[0]!.switchPdis.slice(0, -1), new Uint8Array(8).fill(1)] };
+    expect(hopperFabricRefusal([other, ...reports.slice(1)])).toContain("same 4 NVSwitches");
+    const one = toHex(reports[0]!.switchPdis[0]!);
+    const fewer = { ...reports[0]!, switchPdis: reports[0]!.switchPdis.filter((p) => toHex(p) !== one) };
+    expect(switchPdiSet(fewer).length).toBe(3);
+    expect(hopperFabricRefusal(reports.map(() => fewer))).toContain("same 4 NVSwitches");
+  });
+
+  it("binds each GPU's token to its leaf certificate and model", () => {
+    const identities = gpus(bound()).map((g) => chainIdentity(b64decodeValidate(g.get("certificate") as string)));
+    const claims = identities.map(
+      (i) =>
+        new Map<string, JsonValue>([
+          ["ueid", i.leafCertificateSerial],
+          ["hwmodel", i.identityCertificateCn.split(" ")[0]!],
+        ]),
+    );
+    expect(deviceBindingRefusal(claims, identities)).toBeNull();
+    for (const [name, value, reason] of [
+      ["ueid", null, "(ueid)"],
+      ["ueid", "1", "(ueid)"],
+      ["hwmodel", "GB100", `names model "GB100"`],
+      ["hwmodel", null, "names model null"],
+    ] as const) {
+      const changed = [new Map([...claims[0]!, [name, value]]), ...claims.slice(1)];
+      expect(deviceBindingRefusal(changed, identities)).toContain(reason);
+    }
+  });
+
+  it("checks each report's SPDM request nonce itself", async () => {
+    for (const name of vec.CASES) {
+      const c = vec.load(name);
+      expect(reportNonceRefusal(gpus(c), hex(c.n))).toBeNull();
+      expect(reportNonceRefusal(gpus(c), "00".repeat(32))).toContain("SPDM request nonce");
+      const verdict = await appraise(gpus(c), "00".repeat(32), vec.gpuAnswer(c), 8);
+      expect([verdict.result, verdict.detail.includes("SPDM request nonce")]).toEqual(["fail", true]);
+    }
+  });
+
+  it("judges NVIDIA's tokens at the time of the answer", async () => {
+    const c = bound();
+    const recorded = vec.gpuAnswer(c).answeredAt;
+    const early = await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS - 60 }) });
+    expect([early.checks.I7.result, early.verdict]).toEqual(["unproven", "unavailable"]);
+    expect(early.checks.I7.detail).toContain("the local clock is behind NVIDIA's");
+    expect((await vec.verify(c, { gpu: vec.gpuAnswer(c, { answeredAt: recorded - CLOCK_SKEW_SECONDS }) })).checks.I7.result).toBe("pass");
+    const answer = parse(new TextDecoder().decode(c.nrasAnswer)) as JsonValue[];
+    const tokens = [(answer[0] as string[])[1]!, ...((answer[1] as JsonObject).values() as Iterable<string>)];
+    const keys = parse(new TextDecoder().decode(c.jwks)) as JsonObject;
+    const key = (keys.get("keys") as JsonObject[])[0]!;
+    const signer = parseCertificate(b64decodeValidate((key.get("x5c") as string[])[0]!));
+    const kid = key.get("kid") as string;
+    expect(timeRefusal(tokens, keys, [kid], recorded)).toBeNull();
+    const late = timeRefusal(tokens, keys, [kid], signer.notAfter + CLOCK_SKEW_SECONDS + 1);
+    expect([late?.[0], late?.[1].includes("no longer valid")]).toEqual(["fail", true]);
+    const ahead = timeRefusal([], keys, [kid], signer.notBefore - CLOCK_SKEW_SECONDS - 1);
+    expect([ahead?.[0], ahead?.[1].includes("not yet valid")]).toEqual(["unavailable", true]);
+  });
+
+  it("bounds the NRAS request", () => {
+    const c = bound();
+    expect(gpuRequest(gpus(c), hex(c.n)).length).toBeLessThanOrEqual(MAX_REQUEST_BYTES);
+  });
+
+  it("asks NVIDIA only after I1-I6 pass", async () => {
+    for (const name of vec.CASES) {
+      const c = vec.load(name);
+      expect(nvidiaMayBeAsked(await vec.verify(c, { gpu: null }))).toBe(true);
+      expect(nvidiaMayBeAsked(await vec.verify(c))).toBe(false);
+      for (const [mutation, [change]] of Object.entries(MUTATIONS)) {
+        if (mutation === "workload" && name !== "h200-1.6.0") continue;
+        expect(nvidiaMayBeAsked(await vec.verify(c, { gpu: null, entry: change(vec.entry(c)) }))).toBe(false);
+      }
+      for (const extra of [{ collateral: null }, { measurements: null }, { e2ePubkey: vec.OTHER_KEY }, { checkGpus: false }]) {
+        expect(nvidiaMayBeAsked(await vec.verify(c, { gpu: null, ...extra }))).toBe(false);
+      }
+    }
+  });
+
+  it("reads a v5 quote's QE report at its own offsets", () => {
+    const v4 = b64decodeValidate(vec.entry(bound()).get("quote") as string);
+    const expected = extractTdxV4QeIsvSvn(v4);
+    const v5 = (type: number, size: number, padding: number) => {
+      const out = new Uint8Array(v4.length + 6 + padding);
+      out.set(v4.subarray(0, 48));
+      out[0] = 5;
+      out[1] = 0;
+      const view = new DataView(out.buffer);
+      view.setUint16(48, type, true);
+      view.setUint32(50, size, true);
+      out.set(v4.subarray(48, 48 + 584), 54);
+      out.set(v4.subarray(48 + 584), 54 + 584 + padding);
+      return out;
+    };
+    expect(extractTdxV4QeIsvSvn(v5(2, 584, 0))).toBe(expected);
+    expect(extractTdxV4QeIsvSvn(v5(3, 648, 64))).toBe(expected);
+    expect(() => extractTdxV4QeIsvSvn(v5(2, 648, 64))).toThrow(TdxPolicyError);
+    const v3 = v4.slice();
+    v3[0] = 3;
+    expect(() => extractTdxV4QeIsvSvn(v3)).toThrow(TdxPolicyError);
   });
 });

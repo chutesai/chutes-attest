@@ -201,6 +201,29 @@ CAPTURE_PIN_VALUE_FIELDS = (
     "vtpm_pcrs",
     "vtpm_security_flags",
 )
+# The runtime-event protocols a receipt row may name (``runtime_verifier``: the pin's protocol and
+# the statement's event log must agree, so the row can only require the log the measured agent
+# signs).
+RUNTIME_EVENTS_PROTOCOLS = ("chutes-runtime-events/v1",)
+# Every key an ``expected_measurements`` row may carry: its identity and scope (name, role, image,
+# TEE type, provider, configuration fingerprint), the origin and reproduction claims
+# ``verify_receipt`` checks, the pin values and ``runtime_events``. A row with any other key (a
+# nested ``measurements`` block, a ``td_identity``, RTMR0 alternatives) is refused: no signed
+# payload covers it, so a verifier must never read one.
+RECEIPT_PIN_KEYS = frozenset(
+    {
+        "name",
+        "role",
+        "image_sha256",
+        "tee_type",
+        "provider",
+        "origin",
+        "reproduced",
+        "config_fingerprint",
+        "runtime_events",
+        *CAPTURE_PIN_VALUE_FIELDS,
+    }
+)
 CAPTURE_SIGNERS_SCHEMA = "chutes.release-capture-signers.v1"
 CAPTURED_ROW_BINDING_KEYS = (
     "capture_signer_spki_sha256",
@@ -1219,6 +1242,17 @@ def verify_receipt(
             for measurement in doc["measurements"]
         }, set()
         for pin in body["expected_measurements"]:
+            _require(
+                isinstance(pin, dict) and set(pin) <= RECEIPT_PIN_KEYS,
+                "receipt_provenance_signature",
+                "an expected measurement carries a field no signed payload covers",
+            )
+            _require(
+                pin.get("runtime_events") is None
+                or pin["runtime_events"] in RUNTIME_EVENTS_PROTOCOLS,
+                "receipt_provenance_signature",
+                "an expected measurement names an unknown runtime-event protocol",
+            )
             identity = (pin["role"], pin["name"])
             _require(
                 identity in expected_names and identity not in seen,
@@ -1337,11 +1371,26 @@ def verify_receipt(
                         "SNP launch policy must be a production bare-metal policy",
                     )
                     mapped["policy"] = doc["launch_contract"]["policy"]
+                    # The VMPL and ID-key digest the signed launch contract names.
+                    for name in ("expected_vmpl", "id_key_digest"):
+                        if name in doc["launch_contract"]:
+                            mapped[name] = doc["launch_contract"][name]
             _require(
                 all(pin[name] == value for name, value in mapped.items()),
                 "receipt_provenance_signature",
                 "expected measurements differ from signed provenance",
             )
+            if doc["tee_type"] != "tdx" and identity not in qualified:
+                # No hardware capture binds this SNP row's values (the capture's
+                # measurement_values_sha256 covers every pin value of a captured row). Its
+                # processor model can only name the model the report's signed CPUID and AMD chain
+                # must match, and its min_tcb only raise the built-in floor; a VMPL no signed launch
+                # contract names must be 0, so the receipt alone never admits another VMPL.
+                _require(
+                    "expected_vmpl" in mapped or pin.get("expected_vmpl") == 0,
+                    "receipt_provenance_signature",
+                    "an SNP expected measurement names a VMPL no signed payload covers",
+                )
             origin = (
                 "provider-published"
                 if pin["provider"] == "gcp"
@@ -1398,9 +1447,9 @@ def verify_receipt(
 
 
 # The signed pin set of a served platform-contract pin: the per-measurement pin fields of a
-# receipt's ``expected_measurements`` row plus ``tee_type``, ``provider`` and
-# ``config_fingerprint`` (the row-only metadata name, role, origin, reproduced and image_sha256 is
-# not a pin).
+# receipt's ``expected_measurements`` row (``runtime_events`` included, absent on both sides when
+# the image records none) plus ``tee_type``, ``provider`` and ``config_fingerprint`` (the row-only
+# metadata name, role, origin, reproduced and image_sha256 is not a pin).
 SIGNED_PIN_FIELDS = (
     "mrtd",
     "rtmr0",
@@ -1416,9 +1465,45 @@ SIGNED_PIN_FIELDS = (
     "id_key_digest",
     "vtpm_pcrs",
     "vtpm_security_flags",
+    "runtime_events",
     "tee_type",
     "provider",
     "config_fingerprint",
+)
+# The other fields a served pin may carry: its name and image (the keys that select its signed
+# row) and the serving configuration's labels, none of which is a measurement value. A served pin
+# with any other field (``td_identity``, a nested ``measurements`` block, RTMR0 alternatives, GCP
+# firmware policy) is refused: the signed row has no such field, so nothing vouches for it.
+SERVED_PIN_LABELS = frozenset(
+    {
+        "name",
+        "image_sha256",
+        "version",
+        "debug",
+        "rc",
+        "origin",
+        "dev_override_applied",
+        "profile_id",
+        "vcpus",
+        "memory_mib",
+        "image_measurement_names",
+        "expected_gpus",
+        "gpu_count",
+        "compute_type",
+        "role",
+        "management_mode",
+        "gpu_profile_id",
+        "gpu_profile_contract_sha256",
+        "gpu_launch_shape_id",
+        "gpu_expected_guest_pci_slots",
+        "gpu_trust_mode",
+        "gpu_minimum_sdk_version",
+        "gpu_minimum_guest_agent_version",
+        "gpu_measurement_fingerprint",
+        "gpu_fingerprint_version",
+        "provenance_schema_version",
+        "trust_set_fingerprint",
+    }
 )
 ENVELOPE_KEYS = {"created_at", "receipt_signature", "transparency"}
 
@@ -1452,7 +1537,9 @@ def platform_contract_receipt(contract, tee) -> ReleaseReceipt:
 
 def _bind_served_pins(platform, document, tee):
     """The served-pin binding rule: every served pin equals exactly one entry of the receipt's
-    signed ``expected_measurements`` and is a pin of the ``tee`` platform being verified."""
+    signed ``expected_measurements`` in every ``SIGNED_PIN_FIELDS`` value, carries no field
+    outside those and ``SERVED_PIN_LABELS``, and is a pin of the ``tee`` platform being
+    verified."""
     rows = document["expected_measurements"]
     posture_debug = document["posture"]["debug"] is True
     pins = platform.get("pins")
@@ -1463,6 +1550,13 @@ def _bind_served_pins(platform, document, tee):
     )
     for pin in pins:
         _require(isinstance(pin, dict), "served_pins", "malformed served pin")
+        unsigned = sorted(set(pin) - set(SIGNED_PIN_FIELDS) - SERVED_PIN_LABELS)
+        _require(
+            not unsigned,
+            "served_pins",
+            f"served pin {pin.get('name')!r} carries {unsigned[:1]!r}, which no field of the "
+            "signed receipt covers",
+        )
         matches = [
             row
             for row in rows

@@ -693,3 +693,61 @@ def test_the_sidecar_refuses_other_requests(raw, status):
             path.unlink()
         os.rmdir(directory)
     assert got == status and body["verified"] is False
+
+
+def test_an_entrys_lifetime_runs_from_the_request_for_its_evidence(bundle, monkeypatch):
+    """File mode (no ``now``): the entry lasts ``max_age`` from the request for its evidence,
+    never from after the answer arrived; the statement is checked at the time it arrived."""
+    value, key = bundle
+    validator = Validator(value, key, [_listing()])
+    seen = {}
+    original = runtime.verify_runtime_bundle
+
+    async def verify(bundle_value, **kwargs):
+        seen["now"] = kwargs["now"]
+        return await original(bundle_value, **kwargs)
+
+    requested = datetime.now(timezone.utc)
+    clocks = iter([1000.0, 1030.0])  # the evidence request took 30 s
+    monkeypatch.setattr(runtime, "verify_runtime_bundle", verify)
+    monkeypatch.setattr(e2e_keys, "_monotonic", lambda: next(clocks))
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return requested
+
+    monkeypatch.setattr(e2e_keys, "datetime", Frozen)
+    document, refused = asyncio.run(_collect(validator, _trust(value, max_age=600), rounds=1))
+    assert refused == {}
+    entry = document["instances"]["instance"]
+    assert entry["valid_until"] == e2e_keys.iso_z(requested + timedelta(seconds=600))
+    assert seen["now"] == requested + timedelta(seconds=30)
+
+
+def test_the_sidecar_socket_is_its_owners_only(monkeypatch, tmp_path):
+    import stat as stat_module
+
+    directory = Path(tempfile.mkdtemp(prefix="e2ek-", dir="/tmp"))
+    path = directory / "s.sock"
+    cache = e2e_keys.VerifiedKeyCache(object(), None)
+    previous = os.umask(0)
+    try:
+
+        async def run():
+            server = await e2e_keys.serve(cache, path)
+            async with server:
+                return stat_module.S_IMODE(os.stat(path).st_mode)
+
+        assert asyncio.run(run()) == 0o600
+        assert os.umask(0) == 0
+        regular = directory / "file"
+        regular.write_text("not a socket")
+        with pytest.raises(ValueError, match="not a socket"):
+            asyncio.run(e2e_keys.serve(cache, regular))
+        assert regular.read_text() == "not a socket"
+    finally:
+        os.umask(previous)
+        for item in directory.iterdir():
+            item.unlink()
+        directory.rmdir()

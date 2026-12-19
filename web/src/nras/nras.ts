@@ -2,13 +2,13 @@
 // and their appraisal (chutes_attest/inference_evidence/nras.py).
 
 import { b64decodeLenient, b64decodeValidate, b64encode } from "../b64.js";
-import { asciiBytes, isAscii, utf8Encode } from "../bytes.js";
+import { asciiBytes, isAscii, toHex, utf8Encode } from "../bytes.js";
 import { InferenceEvidenceError, loadJson } from "../common.js";
 import { dumps, isList, isObject, obj, parseBytes, pyEquals, type JsonObject, type JsonValue } from "../json.js";
 import { sha256Hex } from "../sha256.js";
 import { CertificateError } from "../x509.js";
 import { chainIdentity, ChainError, type ChainIdentity } from "./chain.js";
-import { TokenError, Unreadable, verifyToken } from "./jwks.js";
+import { certificatesOf, keyFor, TokenError, Unreadable, verifyToken } from "./jwks.js";
 import {
   appraiseEat,
   applyCountRules,
@@ -27,7 +27,7 @@ import {
   type Policy,
 } from "./policy.js";
 import { POLICY_TEXT } from "./policyText.js";
-import { featureFlag, parseGpuReport, SpdmError, type GpuReport } from "./spdm.js";
+import { chipName, featureFlag, parseGpuReport, SpdmError, switchPdiSet, type GpuReport } from "./spdm.js";
 
 export const NRAS_ORIGIN = "https://nras.attestation.nvidia.com";
 export const NRAS_ATTEST_URL = `${NRAS_ORIGIN}/v4/attest/gpu`;
@@ -45,6 +45,7 @@ export const SWITCH_EVIDENCE = "not appraised";
 export const POLICY_SHA256 = "52db81ae2eee2a4a35910d1e1b946b628a2ec4c3fdf827f3a06fae81e02cce1e";
 const MAX_GPUS = 64;
 const MAX_ARCHITECTURE = 64;
+export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
 export const MAX_ANSWER_BYTES = 4 * 1024 * 1024;
 export const MAX_KEYS_BYTES = 4 * 1024 * 1024;
 const MAX_DETAIL = 1500;
@@ -61,6 +62,25 @@ const SINGLE_GPU_RULES = obj([
   ["distinct_device_certificates", true],
 ]);
 export const ONE_GPU_LABEL = `${NVLE_MODE} (one GPU, ${SPT})`;
+/** ``GPU_MODELS``: each Chutes GPU type's device model, the chip its identity certificate names
+ * (NRAS's ``hwmodel``) and, from Blackwell on, its report's ``CHIP_INFO`` (null: Hopper). */
+export const GPU_MODELS: Record<string, [string, string | null]> = {
+  h100: ["GH100", null],
+  h100_nvl: ["GH100", null],
+  h100_sxm: ["GH100", null],
+  h800: ["GH100", null],
+  h200: ["GH100", null],
+  h20: ["GH100", null],
+  b200: ["GB100", "GB100"],
+  b300: ["GB110", "GB110"],
+  pro_6000: ["GB20X", "GB202"],
+  "5090": ["GB20X", "GB202"],
+};
+export const HOPPER_FABRIC_GPUS = 8;
+export const HOPPER_FABRIC_SWITCHES = 4;
+const SPDM_NONCE_START = 4;
+const SPDM_NONCE_END = 36;
+export const CLOCK_SKEW_SECONDS = 60;
 export const NVLE_ONE_GPU = "nvle-one-gpu";
 export const SCOPE_TEXTS: Record<string, string> = {
   [PPCIE_PER_GPU_MODE]:
@@ -154,6 +174,13 @@ export function gpuScopeText(verdict: GpuVerdict): string | null {
   return SCOPE_TEXTS[verdict.mode] ?? null;
 }
 
+/** ``GpuVerdict.attested``: for a passed verdict, n GPUs attested of the row's N, the rule and the
+ * one-GPU form; null otherwise. */
+export function gpuAttested(verdict: GpuVerdict): { attested: number; of: number | bigint | null; mode: string; one_gpu: boolean } | null {
+  if (verdict.result !== "pass" || verdict.mode === null) return null;
+  return { attested: verdict.gpuCount, of: verdict.expectedGpuCount, mode: verdict.mode, one_gpu: verdict.oneGpu };
+}
+
 export function gpuRecord(verdict: GpuVerdict): Record<string, unknown> | null {
   if (!verdict.appraised || verdict.mode === null) return null;
   return {
@@ -218,7 +245,112 @@ export function gpuRequest(gpuEvidence: unknown, nonce: string): Uint8Array {
     ["arch", list[0]!.get("arch")!],
     ["claims_version", CLAIMS_VERSION],
   ]);
-  return utf8Encode(dumps(payload));
+  const body = utf8Encode(dumps(payload));
+  if (body.length > MAX_REQUEST_BYTES) throw new GpuVerdictError(`the NRAS request would exceed ${MAX_REQUEST_BYTES} bytes`);
+  return body;
+}
+
+/** ``report_nonce_refusal``: why the GPU reports do not answer ``nonce`` (each report's SPDM
+ * request carries it at bytes 4-35), or null. */
+export function reportNonceRefusal(gpuEvidence: JsonObject[], nonce: string): string | null {
+  if (typeof nonce !== "string" || !NONCE_HEX.test(nonce)) return "the GPU nonce is not 64 lower-case hex characters";
+  for (let index = 0; index < gpuEvidence.length; index++) {
+    let report: Uint8Array;
+    try {
+      const text = gpuEvidence[index]!.get("evidence");
+      if (typeof text !== "string") throw new Error("no report");
+      report = b64decodeValidate(text);
+    } catch {
+      return `GPU ${index} carries no base64 report`;
+    }
+    if (report.length < SPDM_NONCE_END || toHex(report.subarray(SPDM_NONCE_START, SPDM_NONCE_END)) !== nonce) {
+      return `GPU ${index}'s report does not answer the key binding (SPDM request nonce)`;
+    }
+  }
+  return null;
+}
+
+function identityChip(identity: ChainIdentity): string {
+  const words = identity.identityCertificateCn.split(/\s+/).filter((w) => w.length > 0);
+  return words.length ? words[0]! : "";
+}
+
+/** ``gpu_model_refusal``: why these GPUs are not of the row's GPU types, or null. */
+export function gpuModelRefusal(gpuEvidence: JsonObject[], gpuTypes: string[]): string | null {
+  const wanted = gpuTypes.map((name) => (Object.hasOwn(GPU_MODELS, name.toLowerCase()) ? GPU_MODELS[name.toLowerCase()]! : null));
+  for (let index = 0; index < gpuEvidence.length; index++) {
+    const entry = gpuEvidence[index]!;
+    let model: string;
+    let chip: string | null;
+    try {
+      model = identityChip(chainIdentity(b64decodeValidate(entry.get("certificate") as string)));
+      chip = chipName(parseGpuReport(b64decodeValidate(entry.get("evidence") as string)));
+    } catch (error) {
+      return `GPU ${index}'s certificate chain or report cannot be read: ${String((error as Error)?.message ?? error).slice(0, 200)}`;
+    }
+    if (!wanted.some((known) => known !== null && known[0] === model && (known[1] === null || known[1] === chip))) {
+      return `GPU ${index} is a ${JSON.stringify(model).slice(0, 40)} (CHIP_INFO ${JSON.stringify(chip).slice(0, 40)}), not a GPU of the row's types ${JSON.stringify([...gpuTypes].sort())}`;
+    }
+  }
+  return null;
+}
+
+/** ``time_refusal``: ``[result, why]`` when NVIDIA's verified tokens were not valid at ``at`` (Unix
+ * seconds), or null. Not yet valid (the local clock is behind NVIDIA's) is ``unavailable``; no
+ * longer valid, or a malformed time, is ``fail``. */
+export function timeRefusal(tokens: string[], jwks: JsonValue, kids: string[], at: number): ["fail" | "unavailable", string] | null {
+  const limit = BigInt(at) + BigInt(CLOCK_SKEW_SECONDS);
+  for (const token of tokens) {
+    const claims = tokenClaims(token);
+    for (const name of ["iat", "nbf"]) {
+      const value = claims.get(name);
+      if (name === "nbf" && (value === undefined || value === null)) continue;
+      const integral = typeof value === "bigint" ? value : typeof value === "number" && Number.isInteger(value) ? BigInt(value) : null;
+      if (integral === null) return ["fail", `an NRAS token's ${name} is not an integer`];
+      if (integral > limit) return ["unavailable", `an NRAS token's ${name} is after the time of its answer: the local clock is behind NVIDIA's`];
+    }
+  }
+  for (const kid of kids) {
+    let certificates;
+    try {
+      [certificates] = certificatesOf(keyFor(jwks, kid), kid);
+    } catch (error) {
+      if (error instanceof TokenError) return ["fail", `the key of an NRAS token cannot be read again: ${error.message}`];
+      throw error;
+    }
+    for (let position = 0; position < certificates.length; position++) {
+      const certificate = certificates[position]!;
+      const where = `x5c[${position}] of NRAS key ${JSON.stringify(kid).slice(0, 40)}`;
+      if (at < certificate.notBefore - CLOCK_SKEW_SECONDS) return ["unavailable", `${where} is not yet valid at the time of the answer: the local clock is behind NVIDIA's`];
+      if (at > certificate.notAfter + CLOCK_SKEW_SECONDS) return ["fail", `${where} is no longer valid at the time of the answer`];
+    }
+  }
+  return null;
+}
+
+/** ``device_binding_refusal``: why a GPU's verified token does not name that GPU (``ueid`` its
+ * leaf certificate's serial, ``hwmodel`` its identity certificate's chip), or null. */
+export function deviceBindingRefusal(claims: Map<string, JsonValue>[], identities: ChainIdentity[]): string | null {
+  for (let index = 0; index < Math.min(claims.length, identities.length); index++) {
+    const device = claims[index]!;
+    const identity = identities[index]!;
+    const ueid = device.get("ueid");
+    if (ueid === undefined || ueid === null || !pyEquals(ueid, identity.leafCertificateSerial)) return `GPU ${index}'s token does not name its leaf certificate (ueid)`;
+    const hwmodel = device.get("hwmodel") ?? null;
+    if (!pyEquals(hwmodel, identityChip(identity))) {
+      return `GPU ${index}'s token names model ${JSON.stringify(hwmodel).slice(0, 40)}, not its identity certificate's ${JSON.stringify(identityChip(identity)).slice(0, 40)}`;
+    }
+  }
+  return null;
+}
+
+/** ``hopper_fabric_refusal``: why these Hopper GPU reports are not one Protected-PCIe board, or null. */
+export function hopperFabricRefusal(reports: GpuReport[]): string | null {
+  const fabrics = new Set(reports.map((report) => switchPdiSet(report).join(",")));
+  if (fabrics.size !== 1 || reports.length === 0 || switchPdiSet(reports[0]!).length !== HOPPER_FABRIC_SWITCHES) {
+    return `the ${reports.length} HOPPER GPUs do not each sign links to the same ${HOPPER_FABRIC_SWITCHES} NVSwitches (SWITCH_PDI): not one Protected-PCIe board`;
+  }
+  return null;
 }
 
 /** ``_token_claims``: a verified token's claims, read again (base64url, lenient). */
@@ -350,6 +482,8 @@ export async function appraise(
       }
     });
     if (new Set(certificates).size !== certificates.length) throw new Refused("fail", "the GPU evidence repeats a device certificate");
+    const refusedNonce = reportNonceRefusal(gpuEvidence, nonce);
+    if (refusedNonce !== null) throw new Refused("fail", refusedNonce);
     if (answer.request.length !== expected.length || answer.request.some((b, i) => b !== expected[i])) {
       throw new Refused("fail", "the recorded NRAS request is not these GPUs' evidence under the key binding (nv-attest's request form, claims version 3.0)");
     }
@@ -359,6 +493,9 @@ export async function appraise(
       throw new Refused("fail", `no GPU rule takes architecture ${JSON.stringify(architecture).slice(0, 40)} (HOPPER: ${PPCIE_PER_GPU_MODE}, BLACKWELL: ${NVLE_MODE})`);
     }
     state.mode = mode;
+    if (mode === PPCIE_PER_GPU_MODE && !pyEquals(expectedGpuCount as JsonValue, HOPPER_FABRIC_GPUS)) {
+      throw new Refused("fail", `mode ${mode} takes a whole Protected-PCIe board of ${HOPPER_FABRIC_GPUS} Hopper GPUs; the row's GPU count is ${expectedGpuCount}`);
+    }
     if (answer.status === null) throw new Refused("unavailable", `NRAS gave no answer (${answer.error || "no detail"})`);
     if (answer.status !== 200) throw new Refused("unavailable", `NRAS answered HTTP ${answer.status}`);
     if (answer.keys === null) throw new Refused("unavailable", "no NRAS key set is recorded to verify the answer with");
@@ -398,6 +535,13 @@ export async function appraise(
         throw new Refused("fail", `the overall token's digest of ${name} is not its token's`);
       }
     }
+    const refusedTime = timeRefusal([overall, ...[...detached.keys()].sort().map((name) => detached.get(name)!)], answer.keys.document, appraisal.kids, answer.answeredAt);
+    if (refusedTime !== null) throw new Refused(...refusedTime);
+    const refusedBinding = deviceBindingRefusal(
+      appraisal.devices.map((device) => device.claims),
+      identities,
+    );
+    if (refusedBinding !== null) throw new Refused("fail", refusedBinding);
     let parsed: GpuReport[];
     try {
       parsed = reports.map((report) => parseGpuReport(report));
@@ -413,6 +557,8 @@ export async function appraise(
       if (error instanceof MisconfiguredError) throw new Refused("unavailable", error.message);
       throw error;
     }
+    const refusedFabric = mode === PPCIE_PER_GPU_MODE ? hopperFabricRefusal(parsed) : null;
+    if (refusedFabric !== null) throw new Refused("fail", refusedFabric);
   } catch (error) {
     if (error instanceof Refused) return verdict(error.result, error.detail);
     throw error;
@@ -429,7 +575,10 @@ export async function appraise(
     const counted = shared ? "" : `the row's ${expectedGpuCount}, `;
     return verdict("pass", `${head}1 BLACKWELL GPU signing single-GPU passthrough mode SPT (not 0xaa), ${counted}its own device certificate, switch evidence absent`);
   }
-  const signed = state.mode === PPCIE_PER_GPU_MODE ? `${count} HOPPER GPUs signing PPCIE and 0xaa` : `${count} BLACKWELL GPUs signing MPT (not 0xaa)`;
+  const signed =
+    state.mode === PPCIE_PER_GPU_MODE
+      ? `${count} HOPPER GPUs signing PPCIE and 0xaa and links to the same ${HOPPER_FABRIC_SWITCHES} NVSwitches`
+      : `${count} BLACKWELL GPUs signing MPT (not 0xaa)`;
   return verdict("pass", `${verified}${signed}, the row's ${expectedGpuCount}, distinct device certificates, switch evidence absent`);
 }
 
