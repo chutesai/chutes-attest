@@ -1,0 +1,6 @@
+# The toolchain the committed ../dcap/dcap.wasm was built with (build.sh); CI rebuilds with it and
+# compares the bytes.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

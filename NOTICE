@@ -17,6 +17,18 @@ chutes_attest/inference_evidence/nvattest/
     MisconfiguredError), as chutesai/chutes-sandboxes 0.8.4 carries it, with the package name
     changed: MIT License, Copyright (c) 2024 Jon Durbin (notice M2 below).
 
+web/src/ (except web/src/tdx/)
+    The TypeScript port of chutes_attest/inference_evidence/ (notice M1 below); its port of
+    chutes_attest/inference_evidence/nvattest/ (web/src/nras/jwks.ts, policy.ts, spdm.ts,
+    chain.ts, and policyText.ts, the policy's text) is under notice M2 below.
+
+web/dcap-wasm/, web/dcap/dcap.wasm
+    dcap.wasm is compiled from dcap-qvl 0.5.3 (https://github.com/Phala-Network/dcap-qvl, MIT
+    License), the crates web/dcap-wasm/Cargo.lock pins for it and the Rust standard library.
+    Their licence texts, copyright lines and authors are in web/THIRD_PARTY_LICENSES (generated
+    from the lock file; included in the npm package). web/dcap-wasm/src/lib.rs is covered by the
+    licence above.
+
 chutes_attest/intel_root.py
     The Intel SGX Provisioning Certification Root CA certificate, published by Intel.
 

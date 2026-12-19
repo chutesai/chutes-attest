@@ -1,0 +1,39 @@
+{
+  "name": "chutes-attest-web",
+  "version": "0.1.0",
+  "description": "Verify a Chutes inference instance's TEE evidence in the browser, as chutes-attest's inference-evidence profile does.",
+  "license": "LicenseRef-PolyForm-Shield-1.0.0 AND MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dcap.wasm": "./dist/dcap.wasm"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "THIRD_PARTY_LICENSES"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "size": "node tools/size.mjs",
+    "pack-check": "node tools/pack-check.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "playwright": "1.63.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
