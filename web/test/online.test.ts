@@ -9,7 +9,7 @@ import { answerFor } from "../src/verify.js";
 import { createVerifierCache, verifyInstance, type VerifyOptions } from "../src/verify.js";
 import type { FetchInit } from "../src/fetcher.js";
 import { fetchCollateral } from "../src/tdx/collateral.js";
-import { b64decodeValidate } from "../src/b64.js";
+import { b64decodeValidate, b64encode } from "../src/b64.js";
 import * as vec from "./vectors.js";
 
 const ROOT_CRL_URL = "https://certificates.trustedservices.intel.com/IntelSGXRootCA.der";
@@ -250,5 +250,37 @@ describe("verifyInstance", () => {
     );
     expect(result.code).toBe("unavailable");
     expect(pulled).toBeLessThan(10);
+  });
+
+  it("asks NVIDIA only after the TD's own checks pass, and says what NVIDIA attested", async () => {
+    const c = vec.load("h200-1.5.0");
+    const asked = (log: Logged[]) => log.filter((l) => l.url.endsWith("/v4/attest/gpu")).length;
+    // A quote Intel's signature does not cover (I3), and an attested body its certificate's key
+    // did not sign (I5): refused without a request to NVIDIA.
+    const flipped = vec.flipQuote(vec.entry(c), 48 + 584 + 4 + 10);
+    const signature = vec.entry(c);
+    const raw = b64decodeValidate(signature.get("signature") as string);
+    raw[10] = raw[10]! ^ 1;
+    signature.set("signature", b64encode(raw));
+    for (const changed of [flipped, signature]) {
+      const answer = new JsonObject([
+        ["evidence", [changed]],
+        ["failed_instance_ids", []],
+        ["excluded_instance_ids", []],
+      ]);
+      const log: Logged[] = [];
+      const result = await verifyInstance(
+        { chuteId: c.chuteId, instanceId: c.instanceId, chuteEvidence: utf8Encode(dumps(answer), true), fetchedAt: c.at },
+        optionsFor(c, log),
+      );
+      expect(result.verified).toBe(false);
+      expect(result.details.gpu).toBeNull();
+      expect(asked(log)).toBe(0);
+    }
+    const log: Logged[] = [];
+    const result = await verifyInstance({ chuteId: c.chuteId, instanceId: c.instanceId, chuteEvidence: chuteAnswer(c), fetchedAt: c.at }, optionsFor(c, log));
+    expect(result.verified).toBe(true);
+    expect(result.details.gpu).toEqual({ attested: 8, of: 8, mode: "ppcie-per-gpu", one_gpu: false });
+    expect(asked(log)).toBe(1);
   });
 });

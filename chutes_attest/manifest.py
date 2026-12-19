@@ -44,6 +44,19 @@ TD_IDENTITY_KEYS = {
 # not know the marker refuses it as an unknown key, so it rejects such a manifest instead of
 # ignoring the key ids.
 MR_OWNER_BINDING_MODEL_A_IDENTITY = "model-a-identity"
+# The TEE type names and the TEE each names (``canonical_tee_type``).
+TEE_TYPE_NAMES = {"tdx": "tdx", "sev-snp": "sev-snp", "snp": "sev-snp", "amd-snp": "sev-snp"}
+
+
+def canonical_tee_type(value) -> str:
+    """``"tdx"`` or ``"sev-snp"`` for a TEE type name (``TEE_TYPE_NAMES``, case and surrounding
+    space ignored); ``ValueError`` for anything else. The one rule both the manifest's validator
+    and the verifier's dispatcher apply, so a manifest is always verified as the TEE it was
+    validated as."""
+    name = value.strip().lower() if isinstance(value, str) else None
+    if name not in TEE_TYPE_NAMES:
+        raise ValueError(f"tee_type must be one of {sorted(TEE_TYPE_NAMES)}")
+    return TEE_TYPE_NAMES[name]
 
 
 class TdIdentity(BaseModel):
@@ -84,6 +97,8 @@ class TdIdentity(BaseModel):
 
 
 class ExpectedMeasurements(BaseModel):
+    # An unknown key is refused, never ignored.
+    model_config = ConfigDict(extra="forbid")
     mrtd: str
     rtmr0: str
     rtmr1: str
@@ -156,8 +171,10 @@ class ExpectedSnpMeasurement(BaseModel):
     (Genoa, Milan, Siena or Turin) selects the AMD KDS product and ARK that verify the report's
     VCEK chain (Siena uses Genoa's). A Siena pin admits any family 19h model A0h-AFh part whose
     VCEK chains to ARK-Genoa, EPYC 8004 and EPYC 97x4 (Bergamo) alike: both report CPUID 00AA0F02h.
+    An unknown key is refused, never ignored.
     """
 
+    model_config = ConfigDict(extra="forbid")
     measurement: str
     policy: StrictInt
     processor_model: str
@@ -324,9 +341,14 @@ class MeasurementManifest(BaseModel):
     # The image extends a runtime event log into its runtime register (``RuntimeEventsPolicy``).
     runtime_events: Optional[RuntimeEventsPolicy] = None
 
+    @field_validator("tee_type")
+    @classmethod
+    def _canonical_tee_type(cls, value: str) -> str:
+        return canonical_tee_type(value)
+
     @model_validator(mode="after")
     def _require_measurements_for_type(self) -> "MeasurementManifest":
-        is_snp = self.tee_type in ("sev-snp", "snp", "amd-snp")
+        is_snp = self.tee_type == "sev-snp"
         if self.gcp_tdx is not None and (
             is_snp or self.provider.strip().lower() != "gcp"
         ):

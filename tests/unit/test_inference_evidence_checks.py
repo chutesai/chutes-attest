@@ -665,3 +665,276 @@ def test_a_workload_id_without_utf8_is_refused(bound):
         vec.verify(bound, entry=entry)
     verdict = vec.verify(bound, entry=entry, as_bytes=True)
     assert verdict.verdict == "fail"
+
+
+# ------------------------------------------------------------------- the GPUs' model and count
+
+
+@pytest.mark.parametrize(
+    "name,types",
+    [
+        # A row relabelled to another Blackwell type: the GB202 one-GPU pod is not a B200 or B300.
+        ("pro6000-1.5.0-one-gpu", ["b200"]),
+        ("pro6000-1.5.0-one-gpu", ["b300"]),
+        ("h200-1.6.0", ["b200"]),
+    ],
+)
+def test_gpus_of_another_model_than_the_rows_types_are_refused(monkeypatch, name, types):
+    case = vec.load(name)
+    vec.patch_key_binding(monkeypatch, case)
+    rows = vec.measurement_list(_relabel(case.meta["measurement"]["name"], expected_gpus=types))
+    verdict = vec.verify(case, measurements=rows)
+    assert verdict.checks["I7"].result == checks.FAIL
+    assert verdict.verdict == "fail" and verdict.code == "gpu"
+    # Refused from the evidence itself, before (and whatever) NVIDIA answers.
+    assert vec.verify(case, measurements=rows, gpu=None).checks["I7"].result == checks.FAIL
+
+
+def test_the_model_check_reads_the_identity_chip_and_the_chip_info():
+    from chutes_attest.inference_evidence import nras
+
+    pod = vec.load("pro6000-1.5.0-one-gpu").entry()["gpu_evidence"]
+    hopper = vec.load("h200-1.6.0").entry()["gpu_evidence"]
+    assert nras.gpu_model_refusal(pod, ["pro_6000"]) is None
+    assert nras.gpu_model_refusal(pod, ["b200", "pro_6000"]) is None
+    assert "GB20X" in nras.gpu_model_refusal(pod, ["b200"])
+    assert nras.gpu_model_refusal(hopper, ["h200"]) is None
+    assert nras.gpu_model_refusal(hopper, ["no-such-type"]) is not None
+    # B200 and B300 evidence as served (GPU 0 of an 8-GPU instance of each).
+    models = json.loads((vec.ASSETS / "gpu-models.json").read_text())
+    b200, b300 = models["b200"]["gpu_evidence"], models["b300"]["gpu_evidence"]
+    assert nras.gpu_model_refusal(b200, ["b200"]) is None
+    assert nras.gpu_model_refusal(b300, ["b300"]) is None
+    for gpus, others in ((b200, ["b300", "pro_6000"]), (b300, ["b200", "pro_6000"]), (pod, ["b200", "b300"])):
+        assert "not a GPU of the row's types" in nras.gpu_model_refusal(gpus, others)
+
+
+@pytest.mark.parametrize("name", ["h200-1.5.0", "h200-1.6.0"])
+def test_a_hopper_row_of_another_count_than_a_whole_board_is_refused(monkeypatch, name):
+    """The measurement list has H200 rows of 7 GPUs: 7 Hopper GPUs of a board, each signing
+    Protected-PCIe, against such a row are refused before NVIDIA's answer is read."""
+    from chutes_attest.inference_evidence import nras
+
+    rows = [r for r in json.loads((vec.ASSETS / "tdx-measurements.json").read_text())]
+    assert any(r["expected_gpus"] == ["h200"] and r["gpu_count"] == 7 for r in rows)
+    case = vec.load(name)
+    vec.patch_key_binding(monkeypatch, case)
+    gpus = case.entry()["gpu_evidence"]
+    seven = gpus[:7]
+    answer = vec.gpu_answer(case, request=nras.gpu_request(seven, case.n.hex()))
+    verdict = nras.appraise(seven, case.n.hex(), answer, expected_gpu_count=7)
+    assert verdict.result == "fail" and "Protected-PCIe board of 8" in verdict.detail
+    for count in (7, 9):
+        verdict = nras.appraise(gpus, case.n.hex(), vec.gpu_answer(case), expected_gpu_count=count)
+        assert verdict.result == "fail" and "Protected-PCIe board of 8" in verdict.detail
+    assert nras.appraise(gpus, case.n.hex(), vec.gpu_answer(case), expected_gpu_count=8).result == "pass"
+
+
+@pytest.mark.parametrize("name", ["h200-1.5.0", "h200-1.6.0"])
+def test_a_hopper_row_of_seven_is_refused_before_nvidia_is_asked(monkeypatch, name):
+    """I7 refuses 7 Hopper GPUs against a row of 7 from the evidence alone, so a caller never asks
+    NVIDIA about them."""
+    import dataclasses
+
+    from chutes_attest.inference_evidence import nras
+
+    case = vec.load(name)
+    vec.patch_key_binding(monkeypatch, case)
+    body = json.dumps(
+        {"evidence": [case.entry()], "failed_instance_ids": [], "excluded_instance_ids": []}
+    ).encode()
+    evidence = chute_evidence.parse_chute_evidence(body, case.chute_id).entry(case.instance_id)
+    seven = dataclasses.replace(evidence, gpu_evidence=tuple(evidence.gpu_evidence[:7]))
+    row = vec.measurement_list().match(evidence.quote)
+    for gpus, count in ((seven, 7), (evidence, 9)):
+        check, verdict = checks.check_gpu(
+            gpus, dataclasses.replace(row, gpu_count=count), case.n, None
+        )
+        assert check.result == checks.FAIL and verdict is None
+        assert f"board of {nras.HOPPER_FABRIC_GPUS}" in check.detail
+    check, _ = checks.check_gpu(evidence, row, case.n, None)
+    assert check.result == checks.UNPROVEN
+
+
+def test_hopper_gpus_must_sign_links_to_the_same_four_switches(monkeypatch, bound):
+    from chutes_attest.inference_evidence import nras
+    from chutes_attest.inference_evidence.nvattest import spdm
+
+    original = spdm.parse_gpu_report
+    calls = {"n": 0}
+
+    def other_fabric(report):
+        parsed = original(report)
+        calls["n"] += 1
+        if calls["n"] == 1:
+            # GPU 0 signs a link to a fifth switch in place of one of the four.
+            return parsed.__class__(**{**parsed.__dict__, "switch_pdis": parsed.switch_pdis[:-1] + (b"\x01" * 8,)})
+        return parsed
+
+    monkeypatch.setattr(spdm, "parse_gpu_report", other_fabric)
+    verdict = nras.appraise(
+        bound.entry()["gpu_evidence"], bound.n.hex(), vec.gpu_answer(bound), expected_gpu_count=8
+    )
+    assert verdict.result == "fail" and "same 4 NVSwitches" in verdict.detail
+
+
+def test_a_pass_says_what_it_attests(case):
+    verdict = vec.verify(case)
+    expected = {
+        "h200-1.5.0": {"attested": 8, "of": 8, "mode": "ppcie-per-gpu", "one_gpu": False},
+        "h200-1.6.0": {"attested": 8, "of": 8, "mode": "ppcie-per-gpu", "one_gpu": False},
+        "pro6000-1.5.0-one-gpu": {"attested": 1, "of": 8, "mode": "nvle", "one_gpu": True},
+    }[case.name]
+    assert verdict.gpu_attested == expected
+    assert verdict.record()["gpu_attested"] == expected
+    assert vec.verify(case, gpu=None).record()["gpu_attested"] is None
+    assert vec.verify(case, check_gpus=False).gpu_attested is None
+
+
+# ------------------------------------------------------------- NVIDIA's answer, read locally
+
+
+def _report_nonce_flipped(entry: dict) -> dict:
+    raw = entry.get("gpu_evidence_raw")
+    gpus = json.loads(raw) if isinstance(raw, str) else entry["gpu_evidence"]
+    report = bytearray(base64.b64decode(gpus[0]["evidence"]))
+    report[10] ^= 0x01  # inside the SPDM request's nonce (bytes 4-35)
+    gpus[0]["evidence"] = base64.b64encode(bytes(report)).decode()
+    entry["gpu_evidence"] = gpus
+    if isinstance(raw, str):
+        entry["gpu_evidence_raw"] = json.dumps(gpus)
+    return entry
+
+
+def test_a_gpu_report_for_another_nonce_is_refused_before_nvidia_is_asked(case):
+    verdict = vec.verify(case, entry=_report_nonce_flipped(case.entry()), gpu=None)
+    assert verdict.checks["I7"].result == checks.FAIL
+    assert "SPDM request nonce" in verdict.checks["I7"].detail
+    assert not checks.nvidia_may_be_asked(verdict)
+
+
+def test_the_report_nonce_is_checked_inside_the_appraisal_too(case):
+    from chutes_attest.inference_evidence import nras
+
+    gpus = case.entry()["gpu_evidence"]
+    other = "00" * 32
+    assert nras.report_nonce_refusal(gpus, case.n.hex()) is None
+    assert "SPDM request nonce" in nras.report_nonce_refusal(gpus, other)
+    verdict = nras.appraise(gpus, other, vec.gpu_answer(case), expected_gpu_count=8)
+    assert verdict.result == "fail" and "SPDM request nonce" in verdict.detail
+
+
+def test_nvidias_tokens_are_judged_at_the_time_of_the_answer(case):
+    """A token issued after the recorded time of its answer (beyond the clock skew) gives no
+    verdict (the local clock is behind NVIDIA's); a signing certificate no longer valid at that
+    time is refused, one not yet valid gives no verdict."""
+    from cryptography import x509
+
+    from chutes_attest.inference_evidence import nras
+
+    recorded = vec.gpu_answer(case).answered_at
+    early = vec.verify(case, gpu=vec.gpu_answer(case, answered_at=recorded - nras.CLOCK_SKEW_SECONDS - 60))
+    assert early.checks["I7"].result == checks.UNPROVEN and early.verdict == "unavailable"
+    assert "the local clock is behind NVIDIA's" in early.checks["I7"].detail
+    within = vec.verify(case, gpu=vec.gpu_answer(case, answered_at=recorded - nras.CLOCK_SKEW_SECONDS))
+    assert within.checks["I7"].result == checks.PASS
+    answer = json.loads(case.nras_answer)
+    tokens = [answer[0][1], *answer[1].values()]
+    keys = json.loads(case.jwks)
+    kid = keys["keys"][0]["kid"]
+    signer = x509.load_der_x509_certificate(base64.b64decode(keys["keys"][0]["x5c"][0]))
+    after = int(signer.not_valid_after_utc.timestamp()) + nras.CLOCK_SKEW_SECONDS + 1
+    before = int(signer.not_valid_before_utc.timestamp()) - nras.CLOCK_SKEW_SECONDS - 1
+    assert nras.time_refusal(tokens, keys, [kid], recorded) is None
+    result, why = nras.time_refusal(tokens, keys, [kid], after)
+    assert result == "fail" and "no longer valid at the time of the answer" in why
+    result, why = nras.time_refusal([], keys, [kid], before)
+    assert result == "unavailable" and "not yet valid" in why
+
+
+def test_the_device_binding_and_the_fabric_rule_read_signed_values(bound):
+    from chutes_attest.inference_evidence import nras
+    from chutes_attest.inference_evidence.nvattest import chain, spdm
+
+    gpus = bound.entry()["gpu_evidence"]
+    identities = [chain.chain_identity(base64.b64decode(g["certificate"])) for g in gpus]
+    claims = [
+        {"ueid": i.leaf_certificate_serial, "hwmodel": i.identity_certificate_cn.split()[0]}
+        for i in identities
+    ]
+    assert nras.device_binding_refusal(claims, identities) is None
+    for change, reason in (
+        ({"ueid": None}, "(ueid)"),
+        ({"ueid": "1"}, "(ueid)"),
+        ({"hwmodel": "GB100"}, "names model 'GB100'"),
+        ({"hwmodel": None}, "names model None"),
+    ):
+        changed = [dict(claims[0], **change), *claims[1:]]
+        assert reason in nras.device_binding_refusal(changed, identities)
+    reports = [spdm.parse_gpu_report(base64.b64decode(g["evidence"])) for g in gpus]
+    assert nras.hopper_fabric_refusal(reports) is None
+    other = reports[0].__class__(**{**reports[0].__dict__, "switch_pdis": reports[0].switch_pdis[:-1] + (b"\x01" * 8,)})
+    assert "same 4 NVSwitches" in nras.hopper_fabric_refusal([other, *reports[1:]])
+    one = reports[0].switch_pdis[0]
+    fewer = reports[0].__class__(
+        **{**reports[0].__dict__, "switch_pdis": tuple(p for p in reports[0].switch_pdis if p != one)}
+    )
+    assert len(fewer.switch_pdi_set()) == 3
+    assert "same 4 NVSwitches" in nras.hopper_fabric_refusal([fewer] * len(reports))
+
+
+def test_each_gpu_token_names_its_own_leaf_and_model(monkeypatch, bound):
+    from chutes_attest.inference_evidence import nras
+    from chutes_attest.inference_evidence.nvattest import chain
+
+    original = chain.chain_identity
+    for change, reason in (
+        ({"leaf_certificate_serial": "1"}, "does not name its leaf certificate (ueid)"),
+        ({"identity_certificate_cn": "GB100 A01 GSP BROM"}, "names model 'GH100'"),
+    ):
+        monkeypatch.setattr(
+            chain,
+            "chain_identity",
+            lambda pem, change=change: original(pem).__class__(**{**original(pem).__dict__, **change}),
+        )
+        verdict = nras.appraise(
+            bound.entry()["gpu_evidence"], bound.n.hex(), vec.gpu_answer(bound), expected_gpu_count=8
+        )
+        assert verdict.result == "fail" and reason in verdict.detail
+    monkeypatch.setattr(chain, "chain_identity", original)
+
+
+def test_the_nras_request_is_bounded(monkeypatch, bound):
+    from chutes_attest.inference_evidence import nras
+
+    gpus = bound.entry()["gpu_evidence"]
+    size = len(nras.gpu_request(gpus, bound.n.hex()))
+    monkeypatch.setattr(nras, "MAX_REQUEST_BYTES", size - 1)
+    with pytest.raises(nras.GpuVerdictError, match="would exceed"):
+        nras.gpu_request(gpus, bound.n.hex())
+
+
+# ----------------------------------------------------------------- when NVIDIA may be asked
+
+
+def test_nvidia_is_asked_only_after_the_tds_own_checks_pass(case):
+    """Computed without an answer: NVIDIA may be asked for the recorded evidence; for evidence a
+    check of I1-I6 refuses or cannot decide, it may not (the TD did not sign it under the key, or
+    its quote or image is not verified)."""
+    assert checks.nvidia_may_be_asked(vec.verify(case, gpu=None))
+    refused = [
+        vec.verify(case, gpu=None, entry=change(case.entry()))
+        for name, (change, _failing) in MUTATIONS.items()
+        if name != "workload" or case.name == "h200-1.6.0"
+    ]
+    refused += [
+        vec.verify(case, gpu=None, collateral=None),
+        vec.verify(case, gpu=None, measurements=None),
+        vec.verify(case, gpu=None, e2e_pubkey=vec.OTHER_KEY),
+        vec.verify(case, gpu=None, nonce="ab" * 32),
+        vec.verify(case, gpu=None, check_gpus=False),
+    ]
+    for verdict in refused:
+        assert not checks.nvidia_may_be_asked(verdict), verdict.detail
+    # With an answer the question no longer arises.
+    assert not checks.nvidia_may_be_asked(vec.verify(case))

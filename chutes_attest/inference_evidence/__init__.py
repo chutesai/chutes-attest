@@ -32,6 +32,7 @@ from chutes_attest.inference_evidence.checks import (
     CODES,
     PROFILE,
     InferenceVerdict,
+    nvidia_may_be_asked,
     verify_inference_instance,
 )
 from chutes_attest.inference_evidence.common import InferenceEvidenceError, key_binding
@@ -43,5 +44,6 @@ __all__ = [
     "InferenceEvidenceError",
     "InferenceVerdict",
     "key_binding",
+    "nvidia_may_be_asked",
     "verify_inference_instance",
 ]

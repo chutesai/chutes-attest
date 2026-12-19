@@ -4,8 +4,8 @@ instance's listed E2E key is attested, before the client encrypts to it.
 The client (an E2E proxy, for example) lists a chute's instances itself
 (``GET /e2e/instances/{chute_id}``) and asks the sidecar about each listed instance over a Unix
 socket. The sidecar fetches the instance's evidence, verifies it and answers; it keeps a pass until
-its ``valid_until`` and only for the same listed key, config and version, and a refusal for
-``refusal_seconds``.
+its ``valid_until`` and only for the same listed key, config, version and caller (its API key),
+and a refusal for ``refusal_seconds``.
 
 **API** (``API_VERSION``; HTTP/1.1, one request per connection, ``Connection: close``)::
 
@@ -24,10 +24,13 @@ evidence route for that request, never on the chute-wide route, and never logged
     {"api": API_VERSION, "verified": bool, "code": str, "reason": str,
      "valid_until": ISO-8601 Z | null, "verified_at": ISO-8601 Z | null,
      "profile": str, "measurement": {"name", "version"} | null, "gpu_mode": str | null,
+     "gpu": {"attested": int, "of": int, "mode": str, "one_gpu": bool} | null,
      "layout": "bound" | "unbound" | null, "cached": bool}
 
 ``verified`` is true only with ``code`` ``ok``; the client encrypts to the key only then and only
-until ``valid_until``. ``code`` is one of ``CODES`` (a client treats a code it does not know as
+until ``valid_until``. ``gpu`` (inference-v1, a pass with the GPU check on) says what NVIDIA's
+verdict covers: ``attested`` GPUs of the matched measurement row's ``of`` (1 of 8 for a pod on
+one GPU of a shared VM), under the rule ``mode``; a client may set its own policy on it. ``code`` is one of ``CODES`` (a client treats a code it does not know as
 not verified). A malformed request answers HTTP 400 (``bad_request``), an unknown path 404
 (``not_found``), another method 405 (``method_not_allowed``), all with the same body shape and
 ``verified`` false. ``/v1/health`` answers HTTP 200 with the sidecar's settings, among them
@@ -64,6 +67,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 import json
 import logging
 import math
@@ -185,6 +189,7 @@ class Answer:
     measurement: Optional[dict] = None
     gpu_mode: Optional[str] = None
     layout: Optional[str] = None
+    gpu: Optional[dict] = None
 
     def body(self, *, cached: bool = False) -> dict:
         return {
@@ -197,6 +202,7 @@ class Answer:
             "profile": self.profile,
             "measurement": self.measurement,
             "gpu_mode": self.gpu_mode,
+            "gpu": self.gpu,
             "layout": self.layout,
             "cached": cached,
         }
@@ -637,43 +643,40 @@ class InferenceProfile:
         collateral: Optional[str] = None
         if quote_raw is not None:
             collateral = await source.collateral(quote_raw)
-        gpu: Optional[nras.GpuAnswer] = None
-        entries = _gpu_entries(evidence)
-        if (
-            settings.gpu == "nras"
-            and entries
-            and _key_bound(evidence, measurements, nonce, request)
-        ):
-            try:
-                challenge = key_binding(nonce, request.e2e_pubkey).hex()
-            except InferenceEvidenceError:
-                challenge = None
-            if challenge is not None:
-                gpu = await source.gpu_answer(entries, challenge)
         # Intel's verification runs at the current time; the verdict is dated, and expires, from
         # the time the evidence was fetched.
-        verdict = ie_checks.verify_inference_instance(
-            evidence,
-            nonce=nonce,
-            chute_id=request.chute_id,
-            instance_id=request.instance_id,
-            e2e_pubkey=request.e2e_pubkey,
-            config_id=request.config_id,
-            version=request.version,
-            measurements=measurements,
-            collateral=collateral,
-            gpu=gpu,
-            at=source.clock(),
-            now=fetched_at,
-            chute_id_asked=asked,
-            image_digests=digests,
-            require_workload_binding=settings.require_workload_binding,
-            max_age=settings.max_age,
-            check_gpus=settings.gpu == "nras",
-            verify_quote=ie_checks.offline_quote_verifier(
-                allow_advisories=settings.allow_advisories
-            ),
-        )
+        at = source.clock()
+
+        def verify(gpu: Optional[nras.GpuAnswer]) -> ie_checks.InferenceVerdict:
+            return ie_checks.verify_inference_instance(
+                evidence,
+                nonce=nonce,
+                chute_id=request.chute_id,
+                instance_id=request.instance_id,
+                e2e_pubkey=request.e2e_pubkey,
+                config_id=request.config_id,
+                version=request.version,
+                measurements=measurements,
+                collateral=collateral,
+                gpu=gpu,
+                at=at,
+                now=fetched_at,
+                chute_id_asked=asked,
+                image_digests=digests,
+                require_workload_binding=settings.require_workload_binding,
+                max_age=settings.max_age,
+                check_gpus=settings.gpu == "nras",
+                verify_quote=ie_checks.offline_quote_verifier(
+                    allow_advisories=settings.allow_advisories
+                ),
+            )
+
+        # Every other check first; NVIDIA is asked only about the GPU evidence a verified TD
+        # signed (``checks.nvidia_may_be_asked``), then the verdict is computed with its answer.
+        verdict = verify(None)
+        if settings.gpu == "nras" and ie_checks.nvidia_may_be_asked(verdict):
+            challenge = key_binding(nonce, request.e2e_pubkey).hex()
+            verdict = verify(await source.gpu_answer(_gpu_entries(evidence), challenge))
         return Answer(
             verified=verdict.admitted,
             code=verdict.code,
@@ -688,6 +691,7 @@ class InferenceProfile:
             ),
             gpu_mode=verdict.gpu_mode if settings.gpu == "nras" else "off",
             layout=verdict.layout,
+            gpu=verdict.gpu_attested if verdict.admitted else None,
         )
 
 
@@ -700,24 +704,6 @@ def _quote_of(evidence: Any) -> Optional[bytes]:
         return parse_evidence(evidence).quote.raw
     except InferenceEvidenceError:
         return None
-
-
-def _key_bound(evidence: Any, measurements: MeasurementList, nonce: str, request) -> bool:
-    """Whether I4 does not already refuse this key (then NVIDIA is not asked): False only when
-    the evidence parses, matches a row and its report data does not bind the key."""
-    parsed = evidence
-    if not isinstance(parsed, Evidence):
-        try:
-            from chutes_attest.inference_evidence.evidence import parse_evidence
-
-            parsed = parse_evidence(evidence)
-        except InferenceEvidenceError:
-            return True
-    _, row = ie_checks.check_measurement(parsed.quote, measurements)
-    if row is None:
-        return True
-    check, _ = ie_checks.check_key_binding(parsed, row, nonce, request.e2e_pubkey)
-    return check.result != ie_checks.FAIL
 
 
 def _gpu_entries(evidence: Any) -> list:
@@ -799,7 +785,7 @@ def _v2_code(reason: str) -> str:
 # ------------------------------------------------------------------------------ the cache
 
 
-Slot = Tuple[str, str, str, Optional[str], Optional[str]]
+Slot = Tuple[str, str, str, Optional[str], Optional[str], Optional[str]]
 
 
 @dataclass
@@ -811,9 +797,11 @@ class _Entry:
 class Verifier:
     """The sidecar's verdicts (module docstring).
 
-    - An answer is kept per (chute, instance, listed key, config, version): a pass until its
-      ``valid_until``, any other answer except ``timeout`` for ``refusal_seconds``. A refusal for
-      one listed key never displaces a pass for another.
+    - An answer is kept per (chute, instance, listed key, config, version, caller): a pass until
+      its ``valid_until``, any other answer except ``timeout`` for ``refusal_seconds``. A refusal
+      for one listed key never displaces a pass for another. The caller is the SHA-256 of the
+      request's API key (none: the requests without one), so an answer reached with one caller's
+      key never answers another.
     - One verification per (chute, instance) at a time; concurrent requests for it wait for that
       one and then read the cache.
     - At most ``max_concurrency`` verifications run at once, and at most ``max_pending`` requests
@@ -851,12 +839,21 @@ class Verifier:
 
     @staticmethod
     def _slot(request: VerifyRequest) -> Slot:
+        """The cache key: the listing entry and the caller, the sha256 of its API key (None
+        without one), so an answer reached with one caller's key never answers another caller.
+        The key itself is never kept."""
+        caller = (
+            hashlib.sha256(request.api_key.encode("utf-8")).hexdigest()
+            if request.api_key
+            else None
+        )
         return (
             request.chute_id,
             request.instance_id,
             request.e2e_pubkey,
             request.config_id,
             request.version,
+            caller,
         )
 
     def _cached(self, slot: Slot) -> Optional[Answer]:

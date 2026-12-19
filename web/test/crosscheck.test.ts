@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { b64decodeValidate } from "../src/b64.js";
-import { verdictRecord, verifyWithBinding, type Binding, type VerifyInferenceArgs } from "../src/checks.js";
+import { nvidiaMayBeAsked, verdictRecord, verifyWithBinding, type Binding, type VerifyInferenceArgs } from "../src/checks.js";
 import { ChuteEvidenceError, parseChuteEvidence } from "../src/chuteEvidence.js";
 import { keyBinding } from "../src/common.js";
 import { parseMeasurements, type ImageDigests } from "../src/measurements.js";
@@ -121,7 +121,18 @@ const canonical = (value: unknown): string =>
 describe("the TypeScript verifier agrees with the Python profile", () => {
   it("covers every recorded case and every change", () => {
     expect(scenarios.length).toBeGreaterThan(220);
-    for (const name of ["evidence_certificate_x509_v2", "gpu_certificate_x509_v2", "deep_unread_field_chute", "deep_unread_field_bytes"]) {
+    for (const name of [
+      "evidence_certificate_x509_v2",
+      "gpu_certificate_x509_v2",
+      "deep_unread_field_chute",
+      "deep_unread_field_bytes",
+      "gpu_model_not_row",
+      "gpu_model_one_of_row",
+      "gpu_report_nonce_flipped",
+      "gpu_report_nonce_flipped_no_answer",
+      "nvidia_answer_before_its_tokens",
+      "nvidia_answer_within_the_skew",
+    ]) {
       expect(scenarios.filter((s) => s.scenario === name).length).toBe(3);
     }
     expect(new Set(scenarios.map((s) => s.case))).toEqual(new Set(["h200-1.5.0", "h200-1.6.0", "pro6000-1.5.0-one-gpu"]));
@@ -151,6 +162,9 @@ describe("the TypeScript verifier agrees with the Python profile", () => {
       const verdict = await verifyWithBinding(evidence, a, binding);
       const ts = plain(verdictRecord(verdict)) as Record<string, any>;
       ts.check_codes = Object.fromEntries(Object.entries(verdict.checks).map(([id, c]) => [id, c.code]));
+      // The order a verifier that asks NVIDIA itself keeps: asked only when the verdict without an
+      // answer says so.
+      ts.nvidia_may_be_asked = nvidiaMayBeAsked(await verifyWithBinding(evidence, { ...a, gpu: null }, binding));
       const py = s.verdict!;
       for (const field of [
         "verdict",
@@ -168,6 +182,8 @@ describe("the TypeScript verifier agrees with the Python profile", () => {
         "workload",
         "gpu",
         "gpu_mode",
+        "gpu_attested",
+        "nvidia_may_be_asked",
         "profile",
         "chute_id",
         "instance_id",

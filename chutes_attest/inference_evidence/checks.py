@@ -13,14 +13,16 @@ time of each.
 | I6 measurement | MRTD and RTMR0-3 equal a row of the measurement list (``measurements``); the first matching row is the instance's |
 | I4 key binding | REPORTDATA[0:32] in the layout of the matched row's VM image (``report_data``): ``n = sha256(nonce + e2e_pubkey)`` before 1.6.0; from 1.6.0 the bound value over ``n``, the workload and the GPU and NVSwitch evidence texts, with exactly the row's ``nvswitch_count`` NVSwitch entries |
 | I5 responder | REPORTDATA[32:64] = sha256(DER SPKI(certificate)); the certificate's key is RSA and its RSA-PKCS1v15-SHA256 signature over ``attested_body`` verifies; the signed body names the caller's nonce and carries the same quote and GPU evidence as the outer fields, and, when it carries them, the same GPU and NVSwitch evidence texts and workload, so every other check reads what was signed |
-| I7 GPU | ``1 <= n <= row.gpu_count`` GPU entries; each entry's architecture is one of the row's ``expected_gpus`` families (``ARCHITECTURE_GPUS``), all one architecture; NVIDIA's answer to the recorded request (exactly these GPU reports under ``n``) verifies under the recorded key set and passes the appraisal and the rule for the architecture with the row's ``gpu_count`` (``nras.appraise``) |
+| I7 GPU | ``1 <= n <= row.gpu_count`` GPU entries; each entry's architecture is one of the row's ``expected_gpus`` families (``ARCHITECTURE_GPUS``), all one architecture; each GPU is of the model of one of the row's GPU types (``nras.gpu_model_refusal``: its identity certificate's chip and, from Blackwell on, its report's ``CHIP_INFO``); each report's SPDM request carries ``n``; NVIDIA's answer to the recorded request (exactly these GPU reports under ``n``) verifies under the recorded key set and passes the appraisal and the rule for the architecture with the row's ``gpu_count`` (``nras.appraise``) |
 | P8 workload | for a bound quote (row version >= 1.6.0): the signed workload names the requested ``chute_id`` and the listed ``config_id``; its image digest is 32 bytes (``sha256:``); when an image-digest list is given, the digest is the one listed for the chute's listed version. For an unbound quote the result is ``not_applicable`` (the quote binds no workload), or ``fail`` when the caller requires workload binding |
 
 Each check is ``pass``, ``fail`` (a decided negative), ``unproven`` (no decision: no collateral,
 no measurement list, no NVIDIA answer or key set, a verifier that could not judge) or
 ``not_applicable``: P8 for a quote that binds no workload, and I7 when the caller turns the GPU
 check off. ``verify_inference_instance`` computes every check without
-short-circuiting. The verdict is ``pass`` when every check passes or is ``not_applicable``,
+short-circuiting. A caller that asks NVIDIA itself computes the verdict without an answer first
+and asks only when ``nvidia_may_be_asked`` says so (I1-I6 pass), then computes it again with the
+answer. The verdict is ``pass`` when every check passes or is ``not_applicable``,
 ``fail`` when any fails, else ``unavailable``.
 Only ``pass`` admits an instance (fail closed). ``InferenceVerdict.code`` names the first failing
 check by a stable code (``CODES``).
@@ -63,7 +65,15 @@ from chutes_attest.inference_evidence.measurements import (
     MeasurementList,
     MeasurementRow,
 )
-from chutes_attest.inference_evidence.nras import GpuAnswer, GpuVerdict, appraise, token_expiry
+from chutes_attest.inference_evidence.nras import (
+    HOPPER_FABRIC_GPUS,
+    GpuAnswer,
+    GpuVerdict,
+    appraise,
+    gpu_model_refusal,
+    report_nonce_refusal,
+    token_expiry,
+)
 
 PASS = "pass"
 FAIL = "fail"
@@ -570,8 +580,28 @@ def check_gpu(
             )
     if len({entry.get("arch") for entry in evidence.gpu_evidence}) != 1:
         return _failed("I7", "the GPU entries name more than one architecture"), None
+    if (
+        str(evidence.gpu_evidence[0].get("arch")).upper() == "HOPPER"
+        and row.gpu_count != HOPPER_FABRIC_GPUS
+    ):
+        # Hopper passes only as a whole Protected-PCIe board (``nras.HOPPER_FABRIC_GPUS``):
+        # refused here, so NVIDIA is never asked about GPUs that cannot pass.
+        return (
+            _failed(
+                "I7",
+                f"row {row.name!r} has {row.gpu_count} Hopper GPUs; Hopper passes only as a whole "
+                f"Protected-PCIe board of {HOPPER_FABRIC_GPUS}",
+            ),
+            None,
+        )
     if gpu_report_sha256s(evidence) is None:
         return _failed("I7", "a GPU entry carries no base64 report"), None
+    refused = gpu_model_refusal(evidence.gpu_evidence, row.expected_gpus)
+    if refused is not None:
+        return _failed("I7", refused), None
+    refused = report_nonce_refusal(evidence.gpu_evidence, challenge.hex())
+    if refused is not None:
+        return _failed("I7", refused), None
     if answer is None:
         return _unproven("I7", f"{count} GPUs and no NVIDIA answer for them"), None
     verdict = appraise(
@@ -687,6 +717,14 @@ class InferenceVerdict:
     def gpu_mode(self) -> Optional[str]:
         return self.gpu.mode if self.gpu is not None else None
 
+    @property
+    def gpu_attested(self) -> Optional[dict]:
+        """What a passed I7 attests (``GpuVerdict.attested``: n GPUs of the row's N, the rule and
+        the one-GPU form); None when I7 did not pass."""
+        if self.checks["I7"].result != PASS or self.gpu is None:
+            return None
+        return self.gpu.attested()
+
     def record(self) -> dict:
         def iso(moment: dt.datetime) -> str:
             return moment.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -709,8 +747,30 @@ class InferenceVerdict:
             "workload": self.workload,
             "gpu": self.gpu.record() if self.gpu is not None else None,
             "gpu_mode": self.gpu_mode,
+            "gpu_attested": self.gpu_attested,
             "detail": self.detail,
         }
+
+
+# The checks that must pass before NVIDIA is asked about an instance's GPUs
+# (``nvidia_may_be_asked``).
+NVIDIA_PRECONDITION = ("I1", "I2", "I3", "I4", "I5", "I6")
+
+
+def nvidia_may_be_asked(verdict: "InferenceVerdict") -> bool:
+    """Whether a caller may now ask NVIDIA about the instance's GPUs, given the verdict computed
+    without an answer (``gpu=None``): I1-I6 pass, so the GPU evidence is what the TD signed into
+    its attested body (I5) under the key binding (I4), in a quote Intel verified (I3) of a listed
+    VM image (I6); and I7 checked everything it reads before an answer (it is ``unproven`` only
+    for want of one). Then the caller asks NVIDIA (``nras.gpu_request`` of the evidence's GPU
+    entries under the key binding) and computes the verdict again with the answer; otherwise the
+    verdict without an answer is the instance's, and NVIDIA is never sent evidence no verified TD
+    signed."""
+    return (
+        all(verdict.checks[id].result == PASS for id in NVIDIA_PRECONDITION)
+        and verdict.checks["I7"].result == UNPROVEN
+        and verdict.gpu is None
+    )
 
 
 def _collateral_next_updates(collateral: Any) -> list:

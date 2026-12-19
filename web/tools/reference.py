@@ -53,6 +53,7 @@ class Capture:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.body: tuple[bytes, str] | None = None
         self.inputs: dict | None = None
+        self.may_ask: bool | None = None
         original_parse = chute_evidence.parse_chute_evidence
         original_verify = checks.verify_inference_instance
 
@@ -62,6 +63,11 @@ class Capture:
 
         def verify(evidence, **kwargs):
             self.inputs = self.serialize(evidence, kwargs)
+            # Whether a caller asking NVIDIA itself would ask, from the verdict without an answer
+            # (``checks.nvidia_may_be_asked``).
+            self.may_ask = checks.nvidia_may_be_asked(
+                original_verify(evidence, **dict(kwargs, gpu=None))
+            )
             return original_verify(evidence, **kwargs)
 
         monkeypatch.setattr(chute_evidence, "parse_chute_evidence", parse)
@@ -362,6 +368,21 @@ def scenarios():
     add("nvidia_request_other_nonce", every, lambda c: vec.verify(c, gpu=vec.gpu_answer(c, request=b"{}")))
     add("gpus_over_row", bound, lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], gpu_count=4))))
     add("gpu_type_not_row", every, lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], expected_gpus=["b300"]))))
+    # A row relabelled to another model of the same architecture (the one-GPU GB202 pod as B200).
+    add("gpu_model_not_row", every, lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], expected_gpus=["b200"]))))
+    add("gpu_model_one_of_row", every, lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], expected_gpus=["b200", "h200", "pro_6000"]))))
+    add("gpu_report_nonce_flipped", every, lambda c: vec.verify(c, entry=T._report_nonce_flipped(c.entry())))
+    add("gpu_report_nonce_flipped_no_answer", every, lambda c: vec.verify(c, entry=T._report_nonce_flipped(c.entry()), gpu=None))
+    add(
+        "nvidia_answer_before_its_tokens",
+        every,
+        lambda c: vec.verify(c, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 180)),
+    )
+    add(
+        "nvidia_answer_within_the_skew",
+        every,
+        lambda c: vec.verify(c, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 60)),
+    )
     add("row_gpu_count_one", ("pro6000-1.5.0-one-gpu",), lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], gpu_count=1))))
     add("gpus_off", every, lambda c: vec.verify(c, check_gpus=False))
     add("no_listed_config", bound, lambda c: vec.verify(c, config_id=None))
@@ -511,6 +532,17 @@ def policy_cases():
         qe_low = bytearray(raw)
         qe_low[636 + 128 + 6 + 258] = 0
         qe_low[636 + 128 + 6 + 259] = 0
+        v5_header = (5).to_bytes(2, "little") + raw[2:48]
+        v5_td10 = v5_header + (2).to_bytes(2, "little") + (584).to_bytes(4, "little") + raw[48:]
+        v5_td15 = (
+            v5_header
+            + (3).to_bytes(2, "little")
+            + (648).to_bytes(4, "little")
+            + raw[48 : 48 + 584]
+            + bytes(64)
+            + raw[48 + 584 :]
+        )
+        v3 = (3).to_bytes(2, "little") + raw[2:]
 
         def with_(**changes):
             return dict(real, **changes)
@@ -530,6 +562,9 @@ def policy_cases():
             ("seam_attributes_short", with_(seam_attributes="00" * 4), raw),
             ("qe_isvsvn_zero", with_(), bytes(qe_low)),
             ("quote_truncated", with_(), raw[:700]),
+            ("quote_v5_td10", with_(), v5_td10),
+            ("quote_v5_td15", with_(), v5_td15),
+            ("quote_v3", with_(), v3),
         ]
         # Each TCB level of the TCB Info, and each TDX module identity level, as the platform's.
         tcb_info = json.loads(collateral["tcb_info"])
@@ -617,6 +652,7 @@ def main() -> None:
             else:
                 item["inputs"] = capture.inputs
                 item["verdict"] = outcome(verdict)
+                item["verdict"]["nvidia_may_be_asked"] = capture.may_ask
             results.append(item)
     tdx = tdx_cases()
     policy = policy_cases()

@@ -17,6 +17,7 @@ export {
 export {
   verifyInferenceInstance,
   verdictRecord,
+  nvidiaMayBeAsked,
   offlineQuoteVerifier,
   CHECKS,
   CHECK_NAMES,

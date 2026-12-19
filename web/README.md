@@ -45,9 +45,11 @@ if (result.verified) {
 | `code` | the `e2e-verifier` sidecar's codes: `ok`, `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`, `key_binding`, `responder`, `gpu`, `workload`, `unavailable`, `timeout` |
 | `reason` | the checks that failed or could not be decided, one line each |
 | `validUntil` | the earliest of the verdict time plus `maxAge` (900 s), the collateral's next update and the expiry of NVIDIA's token |
-| `details` | layout, matched measurement row, GPU mode and what its check does not cover, workload, TCB status, every check's result, and the verdict record of the Python profile |
+| `details` | layout, matched measurement row, GPU mode and what its check does not cover, `gpu` (on a pass: `{attested, of, mode, one_gpu}`, n GPUs attested of the row's N, 1 of 8 for a pod on one GPU of a shared VM), workload, TCB status, every check's result, and the verdict record of the Python profile |
 
-`requireWorkloadBinding: true` refuses instances on VM images before 1.6.0.
+`requireWorkloadBinding: true` refuses instances on VM images before 1.6.0. Hopper passes only as a
+whole 8-GPU board (a row of another count of Hopper GPUs never passes), and a GPU must be of the
+model of one of the matched row's GPU types, as in the Python profile.
 
 ## The network
 
@@ -56,7 +58,9 @@ one of: Intel's PCS for the quote's collateral (PCK CRL, TCB Info and QE Identit
 default `https://api.trustedservices.intel.com`, and the root CA CRL from
 `https://certificates.trustedservices.intel.com/`), and NVIDIA's Remote Attestation Service
 (`nrasAttestUrl`, `nrasJwksUrl`). The requests carry the quote's platform (FMSPC, CA type) and the
-GPU evidence with its challenge; no content. Answers are read up to a bound. The package calls no
+GPU evidence with its challenge; no content. NVIDIA is asked only after every other check of the
+TD passed (I1-I6: the GPU evidence is what a verified TD signed under the key binding), as the
+Python sidecar does. Answers are read up to a bound. The package calls no
 other network API and never fetches its own WebAssembly: the page passes the bytes to `loadDcap`.
 
 Intel's and NVIDIA's answers are signed and checked here, so a relay in between cannot forge them.
