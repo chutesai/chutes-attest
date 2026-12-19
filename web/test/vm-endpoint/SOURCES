@@ -1,0 +1,7 @@
+# The test vectors of the TDX VM endpoint check (src/vmEndpoint.ts), copied byte for byte from the
+# repositories that define them. Each line: the file's sha256 (the line of the upstream
+# spec/vectors/SHA256SUMS), the file, the upstream repository at the commit it was copied from, and
+# its path there. test/vmEndpoint.test.ts checks every sha256.
+e3a2d39f8f27bbb8c1f6665949e5a817fd4b28ccf6f7a72fbc4058266c34e6db  reportdata.json  chutesai/chutes-vm-endpoint-gate@bae3f14792fff646c4930d2187abf15984895133  spec/vectors/reportdata.json
+91ea942100f8abed45b5c6099f8989a25c66f4ff5a6acf1c1bf7573c298b707b  measurements.json  chutesai/chutes-tdx-measure@b8fc8a666d13a7bec28ea55932a0d0f5f3678373  spec/vectors/measurements.json
+f365e6ef987d1c87e8a5e95622173a7b9508a595c9930364ff715027c6a06426  quote.json  chutesai/chutes-tdx-measure@b8fc8a666d13a7bec28ea55932a0d0f5f3678373  spec/vectors/quote.json

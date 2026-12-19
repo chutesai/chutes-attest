@@ -1,6 +1,7 @@
 // Runs the verifier on the recorded cases inside a browser (a page or a worker): the dcap module
 // compiled from same-origin bytes, WebCrypto for the signatures, every input fetched from the test
-// server. Used by csp.test.ts.
+// server. ``runVm`` runs the TDX VM endpoint check: its pass (Intel's verifier a stand-in;
+// WebCrypto's Ed25519 and SHA-512) and the genuine GCP quote under Intel DCAP. Used by csp.test.ts.
 
 import { loadDcap } from "../../src/dcap/dcap.js";
 import { verifyWithBinding } from "../../src/checks.js";
@@ -9,6 +10,10 @@ import { keyBinding } from "../../src/common.js";
 import { parse, type JsonObject } from "../../src/json.js";
 import { parseMeasurements } from "../../src/measurements.js";
 import { gpuRequest, parseGpuKeys } from "../../src/nras/nras.js";
+import { offlineQuoteVerifier } from "../../src/checks.js";
+import { dcapLoaded } from "../../src/dcap/dcap.js";
+import { evaluateVmEndpoint, parseVmListing } from "../../src/vmEndpoint.js";
+import { documentItem, ENDPOINT_ID, registersOf, standIn, vmFixtures } from "../vmCommon.js";
 
 const CASES = ["h200-1.5.0", "h200-1.6.0", "pro6000-1.5.0-one-gpu"];
 const PLACEHOLDER = btoa(String.fromCharCode(...new Uint8Array(1184).fill(0x5a)));
@@ -69,6 +74,42 @@ export async function runAll(): Promise<Record<string, unknown>> {
       chuteIdAsked: chuteId,
     }, binding ?? keyBinding);
     out[name] = { verdict: verdict.verdict, code: verdict.code, layout: verdict.layout, checks: Object.fromEntries(Object.entries(verdict.checks).map(([k, v]) => [k, v.result])) };
+  }
+  return out;
+}
+
+export async function runVm(): Promise<Record<string, unknown>> {
+  const json = async (path: string) => JSON.parse(await text(path));
+  const f = vmFixtures(await json("/vm-fixtures/reportdata.json"), await json("/vm-fixtures/measurements.json"), await json("/vm-fixtures/quote.json"));
+  const out: Record<string, unknown> = {};
+  const gcpAt = Math.floor(Date.parse(JSON.parse(await text("/gcp-fixtures/collateral.json")).fetched_at) / 1000) * 1000;
+  const base = {
+    listing: parseVmListing(f.listingBytes(), ENDPOINT_ID),
+    endpointId: ENDPOINT_ID,
+    instanceId: f.INSTANCE.instance_id,
+    nonce: f.NONCE1,
+    measurementKeys: [f.KEY1],
+    machineTypes: ["c3-standard-4"],
+    collateral: JSON.stringify(JSON.parse(await text("/gcp-fixtures/documents.json")).documents.dcap),
+    at: gcpAt,
+  };
+  try {
+    const pass = await evaluateVmEndpoint({ ...base, attest: f.attestBody(f.PLAIN), verifyQuote: standIn() });
+    const unsigned = await evaluateVmEndpoint({ ...base, attest: f.attestBody(f.PLAIN), measurementKeys: [f.KEY2], verifyQuote: standIn() });
+    out.pass = { verified: pass.verified, code: pass.code, unsigned: unsigned.code };
+  } catch (error) {
+    out.passError = `${(error as Error).name}: ${(error as Error).message}`;
+  }
+  try {
+    if (!dcapLoaded()) await loadDcap(fetch("/dcap.wasm"));
+    const genuine = await bytes("/gcp-fixtures/quote.bin");
+    const document = f.measurementDocument([{ machine_type: "c3-standard-4", ...registersOf(genuine) }]);
+    const listing = f.baseListing();
+    listing.measurements = [documentItem(document, await f.sign("measurement-key-1", document))];
+    const result = await evaluateVmEndpoint({ ...base, listing: parseVmListing(f.listingBytes(listing), ENDPOINT_ID), attest: f.attestBody(genuine), verifyQuote: offlineQuoteVerifier() });
+    out.genuine = { code: result.code, rows: Object.fromEntries(result.details.rows.map((r) => [r.row, r.status])), tcbStatus: result.details.tcbStatus };
+  } catch (error) {
+    out.genuineError = `${(error as Error).name}: ${(error as Error).message}`;
   }
   return out;
 }

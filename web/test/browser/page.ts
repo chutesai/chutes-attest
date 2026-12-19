@@ -1,4 +1,4 @@
-import { runAll } from "./run.js";
+import { runAll, runVm } from "./run.js";
 
 const result: Record<string, unknown> = { violations: [] as string[] };
 document.addEventListener("securitypolicyviolation", (event) => {
@@ -11,6 +11,11 @@ async function main(): Promise<void> {
     result.page = await runAll();
   } catch (error) {
     result.pageError = `${(error as Error).name}: ${(error as Error).message}`;
+  }
+  try {
+    result.vm = await runVm();
+  } catch (error) {
+    result.vm = { error: `${(error as Error).name}: ${(error as Error).message}` };
   }
   result.worker = await new Promise((resolve) => {
     const worker = new Worker(`/worker.js?csp=${csp}`, { type: "module" });

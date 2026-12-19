@@ -209,7 +209,8 @@ export function answerFor(verdict: InferenceVerdict, gpuOff: boolean): InstanceR
   };
 }
 
-class Unavailable extends Error {}
+/** No decision: an input or a service the verification needs is missing. */
+export class Unavailable extends Error {}
 
 function kidsOf(answer: Uint8Array): Set<string> | null {
   try {
@@ -285,7 +286,13 @@ async function nvidiaAnswer(
   return { request: body, status, body: answer, answeredAt, keys };
 }
 
-async function collateralFor(raw: Uint8Array, options: VerifyOptions, cache: VerifierCache): Promise<string> {
+/** The quote's DCAP collateral through the fetcher, kept in ``cache`` per PCK chain up to the
+ * collateral's next update (at most an hour). Throws ``Unavailable`` when it cannot be fetched. */
+export async function collateralFor(
+  raw: Uint8Array,
+  options: Pick<VerifyOptions, "fetcher" | "pccsUrl" | "signal">,
+  cache: VerifierCache,
+): Promise<string> {
   let key: string | null = null;
   try {
     const plan = await dcapCollateralPlan(raw);
