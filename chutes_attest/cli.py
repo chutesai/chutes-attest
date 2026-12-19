@@ -846,6 +846,223 @@ async def _serve_e2e_keys(
             await server.serve_forever()
 
 
+@app.command("e2e-verifier")
+def e2e_verifier_command(
+    socket: str = typer.Option(..., help="The Unix socket to listen on."),
+    profile: str = typer.Option(
+        "inference-v1",
+        help=(
+            "inference-v1: the evidence api.chutes.ai serves for inference instances. "
+            "evidence-v2: a validator's evidence-v2 relay, with the receipt-mode trust inputs."
+        ),
+    ),
+    evidence_base: str = typer.Option(
+        "https://api.chutes.ai",
+        help=(
+            "The API origin the evidence (and, for inference-v1, the measurement and image-digest "
+            "lists) comes from."
+        ),
+    ),
+    measurements: str = typer.Option(
+        "live",
+        help=(
+            "inference-v1: 'live' (GET /servers/tdx/measurements from --evidence-base) or a file "
+            "in that format, pinned for the sidecar's lifetime."
+        ),
+    ),
+    gpu: str = typer.Option(
+        "nras",
+        help=(
+            "inference-v1: 'nras' asks NVIDIA's Remote Attestation Service for its verdict on the "
+            "GPUs and refuses without one; 'off' skips the GPU check and says so in every answer."
+        ),
+    ),
+    collateral_source: Optional[str] = typer.Option(
+        None,
+        help=(
+            "inference-v1: Intel DCAP collateral source: intel-pcs (default), phala-pccs or "
+            "https://."
+        ),
+    ),
+    require_workload_binding: bool = typer.Option(
+        False,
+        help="inference-v1: refuse instances whose VM image binds no workload (before 1.6.0).",
+    ),
+    pin_image_digests: bool = typer.Option(
+        False,
+        help=(
+            "inference-v1: require the attested image to be the digest GET /chutes/image_digests "
+            "lists for the instance's listed version (public chutes only)."
+        ),
+    ),
+    allow_advisories: bool = typer.Option(
+        False, help="Accept Intel's three 'Needed' TCB statuses (as `verify`)."
+    ),
+    api_key_env: Optional[str] = typer.Option(
+        None,
+        help=(
+            "Environment variable holding the sidecar's own API key, used for keyed evidence "
+            "routes when a request carries none. Never printed."
+        ),
+    ),
+    chute_id: Optional[str] = typer.Option(
+        None, help="Answer only for this chute (any other is refused without verifying)."
+    ),
+    max_age: int = typer.Option(900, min=1, max=86400, help="Seconds a pass stays valid at most."),
+    refusal_seconds: int = typer.Option(60, min=1, max=3600, help="Seconds a refusal is kept."),
+    timeout: float = typer.Option(30.0, min=1.0, max=600.0, help="Seconds per verification."),
+    max_concurrency: int = typer.Option(8, min=1, max=256, help="Verifications at once."),
+    max_pending: int = typer.Option(256, min=1, max=65536, help="Requests waiting at most."),
+    socket_mode: str = typer.Option("660", help="The socket file's mode, octal."),
+    intent: Optional[str] = typer.Option(None, help="evidence-v2: verification intent JSON."),
+    receipt: Optional[List[str]] = typer.Option(
+        None, help="evidence-v2: an approved release receipt JSON (repeatable)."
+    ),
+    receipt_key: Optional[str] = typer.Option(None, help="evidence-v2: receipt signing key."),
+    provenance_key: Optional[str] = typer.Option(None, help="evidence-v2: provenance key."),
+    l0_publisher_keys: Optional[str] = typer.Option(
+        None, help="evidence-v2: L0 publisher keys (chutes.l0-publisher-keys v1)."
+    ),
+) -> None:
+    """Answer E2E clients over a Unix socket whether an instance's listed E2E key is attested
+    (GET /v1/verify, GET /v1/health; see the README section e2e-verifier)."""
+    import logging
+
+    from chutes_attest import e2e_verifier as ev
+
+    try:
+        if profile not in ev.PROFILES:
+            raise ValueError(f"--profile must be one of {', '.join(ev.PROFILES)}")
+        if gpu not in ev.GPU_MODES:
+            raise ValueError(f"--gpu must be one of {', '.join(ev.GPU_MODES)}")
+        if chute_id is not None:
+            from chutes_attest.inference_evidence.common import CHUTE_ID
+
+            if not CHUTE_ID.fullmatch(chute_id):
+                raise ValueError("--chute-id is not a chute id")
+        mode = int(socket_mode, 8)
+        if not 0 <= mode <= 0o777:
+            raise ValueError("--socket-mode is an octal file mode")
+        base = ev.origin(evidence_base, "--evidence-base")
+        own_key = bearer_credential(api_key_env, "--api-key-env") if api_key_env else None
+        trust = None
+        pinned = None
+        if profile == "evidence-v2":
+            trust = _evidence_v2_trust(
+                intent, receipt, receipt_key, provenance_key, l0_publisher_keys, timeout, max_age
+            )
+        else:
+            from chutes_attest import tdx_verify
+            from chutes_attest.inference_evidence.measurements import parse_measurements
+
+            collateral_source = tdx_verify.resolve_collateral_source(collateral_source)
+            if measurements != "live":
+                pinned = parse_measurements(
+                    Path(measurements).read_bytes(), source=f"file:{Path(measurements).name}"
+                )
+    except Exception as exc:
+        err_console.print("[red]e2e-verifier could not start:[/red] " + console_text(exc))
+        raise typer.Exit(code=2)
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    settings = {
+        "evidence_base": base,
+        "measurements": "live" if pinned is None else pinned.source,
+        "gpu": gpu if profile == "inference-v1" else None,
+        "require_workload_binding": require_workload_binding,
+        "pin_image_digests": pin_image_digests,
+        "max_age_seconds": max_age,
+        "api_key": "configured" if own_key else "none",
+    }
+
+    async def run() -> None:
+        import httpx
+
+        from chutes_attest.inference_evidence import nras
+
+        clients = []
+        if profile == "inference-v1":
+            api = httpx.AsyncClient(
+                base_url=base, timeout=timeout, trust_env=False, follow_redirects=False
+            )
+            nvidia = httpx.AsyncClient(
+                base_url=nras.NRAS_ORIGIN, timeout=timeout, trust_env=False, follow_redirects=False
+            )
+            clients = [api, nvidia]
+            source = ev.InferenceSource(
+                api=api,
+                nvidia=nvidia,
+                collateral=ev.pcs_collateral_fetcher(collateral_source),
+                measurements_file=pinned,
+                own_key=own_key,
+            )
+            chosen = ev.InferenceProfile(
+                source,
+                ev.InferenceSettings(
+                    gpu=gpu,
+                    require_workload_binding=require_workload_binding,
+                    pin_image_digests=pin_image_digests,
+                    max_age=max_age,
+                    allow_advisories=allow_advisories,
+                ),
+            )
+        else:
+            chosen = ev.EvidenceV2Profile(base, trust, own_key=own_key, timeout=timeout)
+        verifier = ev.Verifier(
+            chosen,
+            timeout=timeout,
+            refusal_seconds=refusal_seconds,
+            max_concurrency=max_concurrency,
+            max_pending=max_pending,
+            only_chute=chute_id,
+        )
+        try:
+            server = await ev.serve(
+                verifier, ev.health_document(verifier, settings), socket, mode=mode
+            )
+            console.print(
+                f"e2e-verifier ({profile}) listening on {console_text(socket)}"
+                + (f", only for chute {console_text(chute_id)}" if chute_id else "")
+            )
+            async with server:
+                await server.serve_forever()
+        finally:
+            for client in clients:
+                await client.aclose()
+
+    asyncio.run(run())
+
+
+def _evidence_v2_trust(intent, receipts, receipt_key, provenance_key, l0_keys, timeout, max_age):
+    """The receipt-mode trust inputs of the evidence-v2 profile (as `e2e-keys` takes them)."""
+    from chutes_attest import e2e_keys
+    from chutes_attest.intent import load_intent
+    from chutes_attest.receipt import load_receipt
+
+    missing = [
+        flag
+        for flag, value in (
+            ("--intent", intent),
+            ("--receipt", receipts),
+            ("--receipt-key", receipt_key),
+            ("--provenance-key", provenance_key),
+            ("--l0-publisher-keys", l0_keys),
+        )
+        if not value
+    ]
+    if missing:
+        raise ValueError(f"--profile evidence-v2 needs {', '.join(missing)}")
+    return e2e_keys.TrustInputs(
+        intent=load_intent(intent),
+        receipts=[load_receipt(path) for path in receipts],
+        receipt_pubkey=receipt_key,
+        provenance_pubkey=provenance_key,
+        l0_publisher_registry=l0_keys,
+        timeout=timeout,
+        max_age=max_age,
+    )
+
+
 MAX_CONTRACT_BYTES = 16 * 1024 * 1024
 
 

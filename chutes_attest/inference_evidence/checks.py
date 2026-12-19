@@ -17,10 +17,11 @@ time of each.
 | P8 workload | for a bound quote (row version >= 1.6.0): the signed workload names the requested ``chute_id`` and the listed ``config_id``; its image digest is 32 bytes (``sha256:``); when an image-digest list is given, the digest is the one listed for the chute's listed version. For an unbound quote the result is ``not_applicable`` (the quote binds no workload), or ``fail`` when the caller requires workload binding |
 
 Each check is ``pass``, ``fail`` (a decided negative), ``unproven`` (no decision: no collateral,
-no measurement list, no NVIDIA answer or key set, a verifier that could not judge) or, for P8
-only, ``not_applicable``. ``verify_inference_instance`` computes every check without
-short-circuiting. The verdict is ``pass`` when every check passes (P8 ``not_applicable``
-included unless workload binding is required), ``fail`` when any fails, else ``unavailable``.
+no measurement list, no NVIDIA answer or key set, a verifier that could not judge) or
+``not_applicable``: P8 for a quote that binds no workload, and I7 when the caller turns the GPU
+check off. ``verify_inference_instance`` computes every check without
+short-circuiting. The verdict is ``pass`` when every check passes or is ``not_applicable``,
+``fail`` when any fails, else ``unavailable``.
 Only ``pass`` admits an instance (fail closed). ``InferenceVerdict.code`` names the first failing
 check by a stable code (``CODES``).
 
@@ -754,9 +755,12 @@ def _verdict(checks: Dict[str, Check]) -> Tuple[str, str, str]:
     elif open_:
         verdict, named, code = "unavailable", open_, "unavailable"
     else:
-        passed = (
-            "I1-I7 and P8 pass" if checks["P8"].result == PASS else "I1-I7 pass; P8 not applicable"
-        )
+        skipped = [id for id in CHECKS if checks[id].result == NOT_APPLICABLE]
+        passed = ", ".join(id for id in CHECKS if id not in skipped) + " pass"
+        if skipped:
+            passed += "; " + ", ".join(
+                f"{id} not applicable ({checks[id].detail})" for id in skipped
+            )
         return "pass", passed, "ok"
     detail = "; ".join(f"{c.id}: {c.detail}" for c in named)
     return verdict, detail[:MAX_DETAIL], code
@@ -781,6 +785,7 @@ def verify_inference_instance(
     image_digests: Optional[ImageDigests] = None,
     require_workload_binding: bool = False,
     max_age: int = DEFAULT_MAX_AGE,
+    check_gpus: bool = True,
     verify_quote: Optional[QuoteVerifier] = None,
     gpu_policy: Any = None,
 ) -> InferenceVerdict:
@@ -794,8 +799,10 @@ def verify_inference_instance(
     measurement list; ``collateral`` Intel's DCAP collateral for the quote (dcap-qvl JSON);
     ``gpu`` NVIDIA's answer and key set; ``at`` the evidence instant (timezone-aware); ``now``
     the verdict time (default ``at``); ``image_digests`` an optional image-digest list for P8;
-    ``max_age`` the seconds a pass stays valid at most: ``valid_until`` is the earliest of
-    ``now + max_age``, the collateral's next update and the expiry of NVIDIA's token."""
+    ``check_gpus`` False turns I7 off (``not_applicable``: the verdict then says nothing about
+    the GPUs); ``max_age`` the seconds a pass stays valid at most: ``valid_until`` is the
+    earliest of ``now + max_age``, the collateral's next update and the expiry of NVIDIA's
+    token."""
     if not isinstance(at, dt.datetime) or at.tzinfo is None:
         raise ValueError("the evidence instant must be a timezone-aware datetime")
     now = now or at
@@ -868,7 +875,13 @@ def verify_inference_instance(
         challenge: Optional[bytes] = key_binding(nonce, e2e_pubkey)
     except InferenceEvidenceError:
         challenge = None
-    checks["I7"], gpu_verdict = check_gpu(parsed, row, challenge, gpu, policy=gpu_policy)
+    if check_gpus:
+        checks["I7"], gpu_verdict = check_gpu(parsed, row, challenge, gpu, policy=gpu_policy)
+    else:
+        checks["I7"], gpu_verdict = (
+            Check("I7", NOT_APPLICABLE, "GPU attestation is turned off by the caller"),
+            None,
+        )
     checks["P8"] = check_workload(
         parsed,
         layout,
