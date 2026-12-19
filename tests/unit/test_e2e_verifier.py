@@ -1017,3 +1017,21 @@ def test_a_clock_behind_nvidias_answers_clock(monkeypatch):
     assert not answer.verified and answer.code == "clock"
     assert "the local clock is behind NVIDIA's" in answer.reason
     assert "clock" in ev.CODES
+
+
+@pytest.mark.parametrize("name", vec.CASES)
+def test_a_pass_names_the_attested_workload(monkeypatch, name):
+    case = vec.load(name)
+    verifier, _ = _setup(monkeypatch, case, Api(case))
+    answer, _ = asyncio.run(verifier.verify(_request(case)))
+    assert answer.verified, answer.reason
+    if name == "h200-1.6.0":
+        signed = case.entry()["workload"]
+        assert answer.body()["workload"] == {
+            key: signed[key] for key in ("chute_id", "config_id", "image_digest")
+        }
+    else:
+        assert answer.body()["workload"] is None
+    refused, _ = _setup(monkeypatch, case, Api(case))
+    answer, _ = asyncio.run(refused.verify(_request(case, e2e_pubkey=vec.OTHER_KEY)))
+    assert not answer.verified and answer.body()["workload"] is None

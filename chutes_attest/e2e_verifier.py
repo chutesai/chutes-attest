@@ -25,12 +25,16 @@ evidence route for that request, never on the chute-wide route, and never logged
      "valid_until": ISO-8601 Z | null, "verified_at": ISO-8601 Z | null,
      "profile": str, "measurement": {"name", "version"} | null, "gpu_mode": str | null,
      "gpu": {"attested": int, "of": int, "mode": str, "one_gpu": bool} | null,
+     "workload": {"chute_id": str, "config_id": str, "image_digest": str} | null,
      "layout": "bound" | "unbound" | null, "cached": bool}
 
 ``verified`` is true only with ``code`` ``ok``; the client encrypts to the key only then and only
 until ``valid_until``. ``gpu`` (inference-v1, a pass with the GPU check on) says what NVIDIA's
 verdict covers: ``attested`` GPUs of the matched measurement row's ``of`` (1 of 8 for a pod on
-one GPU of a shared VM), under the rule ``mode``; a client may set its own policy on it. ``code`` is one of ``CODES`` (a client treats a code it does not know as
+one GPU of a shared VM), under the rule ``mode``; a client may set its own policy on it. ``workload``
+(inference-v1, a pass of a quote that binds its workload, VM image 1.6.0 and later; else null) is
+the chute, launch config and image digest the TD attested (``InferenceVerdict.attested_workload``):
+only values the quote binds and the attestation service signed, never the listing's. ``code`` is one of ``CODES`` (a client treats a code it does not know as
 not verified). A malformed request answers HTTP 400 (``bad_request``), an unknown path 404
 (``not_found``), another method 405 (``method_not_allowed``), all with the same body shape and
 ``verified`` false. ``/v1/health`` answers HTTP 200 with the sidecar's settings, among them
@@ -190,6 +194,7 @@ class Answer:
     gpu_mode: Optional[str] = None
     layout: Optional[str] = None
     gpu: Optional[dict] = None
+    workload: Optional[dict] = None
 
     def body(self, *, cached: bool = False) -> dict:
         return {
@@ -203,6 +208,7 @@ class Answer:
             "measurement": self.measurement,
             "gpu_mode": self.gpu_mode,
             "gpu": self.gpu,
+            "workload": self.workload,
             "layout": self.layout,
             "cached": cached,
         }
@@ -692,6 +698,7 @@ class InferenceProfile:
             gpu_mode=verdict.gpu_mode if settings.gpu == "nras" else "off",
             layout=verdict.layout,
             gpu=verdict.gpu_attested if verdict.admitted else None,
+            workload=verdict.attested_workload,
         )
 
 

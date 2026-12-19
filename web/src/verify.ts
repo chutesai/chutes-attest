@@ -7,6 +7,7 @@ import {
   CHECKS,
   PROFILE,
   nvidiaMayBeAsked,
+  verdictAttestedWorkload,
   verdictGpuAttested,
   verdictRecord,
   verifyInferenceInstance,
@@ -126,6 +127,8 @@ export interface InstanceResult {
     /** What the GPU check did not cover (NVIDIA's scope for the rule applied). */
     gpuScope: string | null;
     sharedVm: string | null;
+    /** The workload the TD attested on a pass of a quote that binds it (VM image 1.6.0 and later):
+     * only values the quote binds and the attestation service signed; null otherwise. */
     workload: { image_digest: string; chute_id: string; config_id: string } | null;
     imageDigestPinned: boolean;
     tcbStatus: string | null;
@@ -194,7 +197,7 @@ export function answerFor(verdict: InferenceVerdict, gpuOff: boolean): InstanceR
       gpu: verified ? verdictGpuAttested(verdict) : null,
       gpuScope: verdict.gpu === null ? null : gpuScopeText(verdict.gpu),
       sharedVm: verdict.gpu === null ? null : gpuVerdictSharedVm(verdict.gpu),
-      workload: verdict.workload,
+      workload: verdictAttestedWorkload(verdict),
       imageDigestPinned: verdict.imageDigestPinned,
       tcbStatus: verdict.tcbStatus,
       checks: Object.fromEntries(CHECKS.map((id) => [id, { result: verdict.checks[id].result, detail: verdict.checks[id].detail, code: verdict.checks[id].code }])) as Record<

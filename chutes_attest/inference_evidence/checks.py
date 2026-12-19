@@ -731,6 +731,17 @@ class InferenceVerdict:
             return None
         return self.gpu.attested()
 
+    @property
+    def attested_workload(self) -> Optional[dict]:
+        """The workload the TD attested, ``{chute_id, config_id, image_digest}``, for a passed
+        verdict of a bound layout: the workload the quote's REPORTDATA binds (I4) and the attestation
+        service signed (I5), which P8 compared with the request. None for any other verdict, and
+        for an unbound layout (before VM image 1.6.0), whose quote binds no workload. Never a value
+        of the listing or the API."""
+        if not self.admitted or self.layout != rd.BOUND or self.workload is None:
+            return None
+        return {key: self.workload[key] for key in ("chute_id", "config_id", "image_digest")}
+
     def record(self) -> dict:
         def iso(moment: dt.datetime) -> str:
             return moment.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -754,6 +765,7 @@ class InferenceVerdict:
             "gpu": self.gpu.record() if self.gpu is not None else None,
             "gpu_mode": self.gpu_mode,
             "gpu_attested": self.gpu_attested,
+            "attested_workload": self.attested_workload,
             "detail": self.detail,
         }
 
