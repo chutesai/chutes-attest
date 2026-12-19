@@ -20,6 +20,16 @@ Releases before 0.11.0 are described in their GitHub release notes.
   Python reference built on chutes-vm-sdk's `vm_verify` (a pinned commit, checked out in CI) on
   every scenario, and the same quote, binding and measurements rows as the SDK's own
   `vm_verify.evaluate` where the two are comparable.
+- **The attested workload** (#12): the `e2e-verifier` answer's `workload` and the verdict record's
+  `attested_workload` are `{chute_id, config_id, image_digest}` as the TD attested them (the quote
+  binds them and the attestation service signed them), for a passed verdict of a quote that binds
+  its workload (VM image 1.6.0 and later); null otherwise.
+
+### Changed
+
+- **Web `details.workload`** (#12): null unless the verdict passed and its quote binds the
+  workload, as the `e2e-verifier` answer's `workload`. It used to show the evidence's workload for
+  any verdict of a bound layout, including one that did not pass.
 
 ## 0.11.0
 

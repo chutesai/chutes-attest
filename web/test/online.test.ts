@@ -139,10 +139,15 @@ describe("verifyInstance", () => {
     const c = vec.load("h200-1.6.0");
     const pinned = answerFor(await vec.verify(c, { imageDigests: vec.imageDigests() }), false);
     expect([pinned.verified, pinned.level, pinned.details.imageDigestPinned]).toEqual([true, "strong", true]);
+    // The workload the TD attested: only on a pass, and only of a quote that binds it.
+    const signed = vec.entry(c).get("workload") as JsonObject;
+    expect(pinned.details.workload).toEqual({ chute_id: signed.get("chute_id"), config_id: signed.get("config_id"), image_digest: signed.get("image_digest") });
+    const refused = answerFor(await vec.verify(c, { e2ePubkey: vec.OTHER_KEY }), false);
+    expect([refused.verified, refused.details.workload]).toEqual([false, null]);
     const unpinned = answerFor(await vec.verify(c), false);
     expect([unpinned.verified, unpinned.level]).toEqual([true, "vm"]);
     const old = answerFor(await vec.verify(vec.load("h200-1.5.0"), { imageDigests: vec.imageDigests() }), false);
-    expect([old.verified, old.level]).toEqual([true, "vm"]);
+    expect([old.verified, old.level, old.details.workload]).toEqual([true, "vm", null]);
   });
 
   it("answers unavailable when NVIDIA cannot be reached, and timeout when nothing answers", async () => {
