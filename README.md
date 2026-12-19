@@ -393,7 +393,10 @@ HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
   `workload` (a pass of a quote that binds its workload, VM image 1.6.0 and later; else null) is
   the chute, launch config and image digest the TD attested: the values the quote's REPORTDATA
   binds and the attestation service signed, never the listing's or the API's. A client that pins
-  image digests compares them with this field.
+  image digests compares them with this field, and counts a pass with `workload: null` (an image
+  before 1.6.0, or the `evidence-v2` profile) as a pin failure. It reads `workload` (web:
+  `details.workload`), never the verdict record's `workload`, which keeps the evidence's for
+  inspection.
 
   Encrypt to the key only when `verified` is true, and only until `valid_until`. `code` is `ok`
   or the reason it is not: `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`,
