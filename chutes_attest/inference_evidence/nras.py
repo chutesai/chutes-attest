@@ -381,7 +381,9 @@ class _Refused(Exception):
 # What nv-attest's code may raise on bytes it cannot read, besides its own refusals.
 # ``cryptography`` raises ``DuplicateExtension`` (a certificate naming one extension twice) and
 # ``UnsupportedGeneralNameType`` outside ``ValueError``, when a certificate's extensions are read:
-# a GPU entry's chain (``chain.chain_identity``) or a key's ``x5c`` (``jwks.verify_token``).
+# a GPU entry's chain (``chain.chain_identity``) or a key's ``x5c`` (``jwks.verify_token``); and
+# ``InvalidVersion`` outside ``ValueError`` when it loads a certificate of a version other than
+# v1 or v3.
 _UNREADABLE = (
     ValueError,
     TypeError,
@@ -389,6 +391,7 @@ _UNREADABLE = (
     UnsupportedAlgorithm,
     x509.DuplicateExtension,
     x509.UnsupportedGeneralNameType,
+    x509.InvalidVersion,
 )
 
 
