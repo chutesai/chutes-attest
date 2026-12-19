@@ -312,8 +312,82 @@ Limits:
   pod's verdict covers its own GPU, not the VM's other GPUs or the other pods sharing the VM.
 - Intel TDX only: evidence of any other TEE type is refused (request it with `include_amd=false`).
 
+## e2e-verifier
+
+`chutes-attest e2e-verifier` runs the inference-evidence checks as a local sidecar for an E2E
+client (an E2E proxy, for example). The client lists a chute's instances itself
+(`GET /e2e/instances/{chute_id}`) and, before it encrypts to a listed key, asks the sidecar over a
+Unix socket whether that instance's key is attested.
+
+```
+chutes-attest e2e-verifier --socket /run/e2e-verifier/verifier.sock
+```
+
+The sidecar fetches the chute's evidence anonymously (`GET /chutes/{chute_id}/evidence`, no key for
+a public chute, at most once a minute per chute or as long as the API's `Retry-After` says; the
+API counts anonymous callers by IP, so sidecars behind one IP share that minute), or an
+instance's own evidence with an API key when the chute's answer does not name it; Intel's
+DCAP collateral from Intel PCS; the measurement list (`--measurements live`, or a pinned file); and
+NVIDIA's verdict from NVIDIA's Remote Attestation Service (`--gpu nras`, the default; `--gpu off`
+skips the GPU check and every answer says so). It needs outbound HTTPS to the evidence origin
+(`--evidence-base`, default `https://api.chutes.ai`), `api.trustedservices.intel.com` and
+`certificates.trustedservices.intel.com` (or the `--collateral-source`), and
+`nras.attestation.nvidia.com`. `--profile evidence-v2` checks a validator's evidence-v2 relay with
+the receipt-mode trust inputs instead (the same inputs as `e2e-keys`).
+
+### Socket API, v1
+
+HTTP/1.1 over the Unix socket, one request per connection (`Connection: close`).
+
+`GET /v1/verify?chute_id=&instance_id=&e2e_pubkey=&config_id=&version=`
+
+- Query values are percent-encoded; `+` is read as `+`, never as a space. `e2e_pubkey` is the key
+  exactly as the listing gives it (canonical base64 of 1,184 bytes); `config_id` and `version` are
+  the listing entry's. `config_id` is needed to admit an instance whose VM image binds its
+  workload (1.6.0 and later); `version` only with `--pin-image-digests`.
+- An optional `Authorization: Bearer <API key>` header is sent only on that request's fetch of the
+  instance's own evidence (`GET /instances/{id}/evidence`), when the chute's answer does not name
+  the instance; never on the chute-wide route, never logged or cached. Without it the sidecar
+  uses its own key (`--api-key-env`), if it has one. An instance the chute's answer names as
+  failed or excluded is `unavailable`.
+- The answer is HTTP 200:
+
+  ```
+  {"api": "chutes.e2e-verifier.v1", "verified": true, "code": "ok", "reason": "...",
+   "valid_until": "2026-12-18T23:42:54Z", "verified_at": "2026-12-18T23:27:54Z",
+   "profile": "inference-v1", "measurement": {"name": "...", "version": "1.6.0"},
+   "gpu_mode": "ppcie-per-gpu", "layout": "bound", "cached": false}
+  ```
+
+  Encrypt to the key only when `verified` is true, and only until `valid_until`. `code` is `ok`
+  or the reason it is not: `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`,
+  `key_binding`, `responder`, `gpu`, `workload` (the evidence was refused by that check),
+  `unavailable` (no decision: evidence, collateral, the measurement list or NVIDIA's answer
+  could not be had, or the sidecar is busy), `timeout`, `not_served` (`--chute-id` names another
+  chute) or `refused` (evidence-v2: the trust policy refused it). `reason` is text for logs.
+- A malformed request answers 400 (`bad_request`), another path 404 (`not_found`), another method
+  405 (`method_not_allowed`), with the same body and `verified` false.
+
+`GET /v1/health` answers 200 with the API name, the profile and the settings, among them
+`timeout_seconds` (a client waits at least that long, plus a margin, for `/v1/verify`),
+`refusal_seconds`, `max_age_seconds`, `measurements`, `gpu` and `codes`.
+
+Stability: within `chutes.e2e-verifier.v1` the paths, parameters and fields above keep their
+meaning. Fields and codes may be added; a client ignores fields it does not know and treats a
+code it does not know as not verified. An incompatible change gets new paths (`/v2/...`).
+
+Behaviour: a pass is kept until its `valid_until` (at most `--max-age`, 900 s by default, from
+the time its evidence was fetched, and never past the collateral's next update or NVIDIA's
+token) and only for the same listed key, `config_id` and `version`; any other answer except
+`timeout` is kept for `--refusal-seconds` (60). One verification per instance runs at a time; at
+most `--max-concurrency` (8) run at once and `--max-pending` (256) requests are in progress
+(running or waiting); a request's waiting and verification take at most `--timeout` (30 s), or it
+answers `timeout`. A request head must arrive within 5 s. The socket is created with mode
+`--socket-mode` (660): put it in a directory only the client's group can reach.
+
 ## Other commands
 
+- `chutes-attest e2e-verifier` (above) answers E2E clients over a Unix socket.
 - `chutes-attest e2e-keys` verifies a chute's instances through the validator's evidence relay
   and writes only their attested E2E keys for
   [e2ee-proxy](https://github.com/chutesai/e2ee-proxy) (`--serve` runs it as a sidecar on a Unix
@@ -357,7 +431,7 @@ and runs the suite; a skipped test fails the run. See `BUILD.md`.
 
 | Path | Contents |
 |---|---|
-| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `offline.py`, `inference_evidence/` (inference instances' evidence) |
+| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `offline.py`, `inference_evidence/` (inference instances' evidence), `e2e_verifier.py` (the e2e-verifier sidecar) |
 | `tests/unit/` | the test suite |
 | `tests/assets/` | real evidence: TDX quotes and Intel collateral, SEV-SNP reports, AMD and Google certificates; `inference/`: inference instances' evidence with Intel collateral and NVIDIA answers |
 | `tests/vectors/` | TDX and SEV-SNP policy vectors, pinned by sha256 |
