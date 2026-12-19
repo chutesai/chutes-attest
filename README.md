@@ -61,9 +61,12 @@ Limits:
 chutes-attest is not published on PyPI. Install a release tag of this repository:
 
 ```
-git clone --branch v0.9.0 https://github.com/chutesai/chutes-attest
+git clone --branch v0.10.0 https://github.com/chutesai/chutes-attest
 pip install ./chutes-attest
 ```
+
+or the wheel attached to the tag's GitHub release, after checking it against the release's
+`SHA256SUMS`. `chutes-attest --version` prints the installed version.
 
 It needs Python 3.10 to 3.12 and installs `dcap-qvl` 0.5.3. Manifest verification calls `cosign`
 ([installation](https://docs.sigstore.dev/cosign/system_config/installation/)), which must be on
