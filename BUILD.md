@@ -31,8 +31,11 @@ CI (`.github/workflows/ci.yml`) runs `make test` on `ubuntu-24.04` with its CPyt
   it, with the Intel DCAP collateral and NVIDIA Remote Attestation Service answers and keys
   recorded for it (`tests/assets/inference/README.md`).
 - `tests/fixtures/`: deterministic synthetic builders (an SEV-SNP chain and report, a TDX v4
-  quote, a TDVF firmware layout) and the report_data tag vectors. The synthetic SEV-SNP chain's
-  RSA key is a test key embedded in `snp_synthetic.py`; it signs nothing outside these tests.
+  quote, a TDVF firmware layout), the report_data tag vectors and a sample `e2e-keys` document
+  (`e2e_verified_keys_v1.json`). `tests/unit/runtime_bundle_kit.py` builds a signed evidence-v2
+  bundle (statement, agent certificate, delegation leaf) from test keys for the `e2e-keys` tests.
+  The synthetic SEV-SNP chain's RSA key is a test key embedded in `snp_synthetic.py`; it signs
+  nothing outside these tests.
 
 ## Dependencies
 
@@ -44,8 +47,8 @@ refuses any other installed version.
 GPU verification in manifest and receipt mode runs the external `chutes-nvattest` verifier, which
 is not part of this package and is not published; no test runs it. The inference-evidence
 profile's GPU check (`chutes_attest/inference_evidence/nras.py`) needs no external verifier; its
-tests appraise recorded NVIDIA answers offline. Manifest verification calls `cosign` on PATH; the tests
-replace it with stubs.
+tests appraise recorded NVIDIA answers offline. Manifest verification calls `cosign` on PATH; the
+tests replace it with stubs.
 
 ## Install
 

@@ -661,13 +661,19 @@ def verify(
 
 @app.command("e2e-keys")
 def e2e_keys_command(
-    api_base: str = typer.Option(..., help="The validator API origin (https://...)."),
+    api_base: str = typer.Option(
+        ...,
+        help=(
+            "The origin of a validator that serves evidence v2 (https://...); api.chutes.ai does "
+            "not."
+        ),
+    ),
     chute_id: Optional[str] = typer.Option(
         None,
         help=(
             "The chute whose instances to verify: required in file mode. With --serve, "
             "optional: given, the sidecar answers only for this chute (any other is refused "
-            "without verifying); omitted, it answers for every chute the proxy names."
+            "without verifying); omitted, it answers for every chute the client names."
         ),
     ),
     intent: str = typer.Option(..., help="Customer-authored verification intent JSON."),
@@ -723,8 +729,9 @@ def e2e_keys_command(
     ),
     timeout: float = typer.Option(120.0, help="Per-instance verification timeout."),
 ) -> None:
-    """Verify a chute's instances through the evidence relay and publish only their attested
-    E2E keys for e2ee-proxy (file mode, or the --serve sidecar)."""
+    """Verify a chute's instances through a validator's evidence-v2 relay and publish only their
+    attested E2E keys (file mode, or the --serve sidecar). api.chutes.ai serves no evidence v2:
+    there every instance is refused; use e2e-verifier."""
     from chutes_attest import e2e_keys
     from chutes_attest.intent import load_intent
     from chutes_attest.receipt import (
@@ -804,7 +811,7 @@ def e2e_keys_command(
         )
         err_console.print(
             f"[red]evidence v2 disabled: nothing verified[/red] ({console_text(exc)}); "
-            f"{out} now lists no instance, so the proxy refuses E2E requests"
+            f"{out} now lists no instance; a client that reads it encrypts to none"
         )
         raise typer.Exit(code=1)
     except Exception as exc:
@@ -839,7 +846,7 @@ async def _serve_e2e_keys(
             + (
                 f"(only for chute {console_text(chute_id)})"
                 if chute_id
-                else "(for every chute the proxy names)"
+                else "(for every chute the client names)"
             )
         )
         async with server:

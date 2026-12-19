@@ -1,9 +1,17 @@
-"""``chutes-attest e2e-keys``: verified E2E keys for e2ee-proxy.
+"""``chutes-attest e2e-keys``: E2E keys attested through a validator's evidence-v2 relay.
 
-e2ee-proxy cannot verify TDX, SEV-SNP or NVIDIA evidence itself, so it encrypts only to an E2E key
-this verifier attested. For a chute, the producer lists instances through the API's E2E discovery
-route (``GET /e2e/instances/{chute_id}``, a random sample of at most five eligible instances per
-call, so the result is the union of up to ``rounds`` listings and may miss instances), fetches each
+It lets an E2E client that cannot verify TDX, SEV-SNP or NVIDIA evidence itself encrypt only to
+keys this verifier attested: the keys of a written document, or the answers of the sidecar.
+
+**Which servers it works against.** Only a validator that serves evidence v2 (``GET
+/instances/{id}/evidence?schema=2``: the runtime statement the guest agent signs, which names the
+instance's E2E key). ``api.chutes.ai`` does not serve evidence v2, so against it every instance
+is refused and nothing is verified; ``chutes-attest e2e-verifier`` (``chutes_attest.e2e_verifier``,
+profile ``inference-v1``) verifies the evidence ``api.chutes.ai`` serves.
+
+For a chute, the producer lists instances through the API's E2E discovery route
+(``GET /e2e/instances/{chute_id}``, a random sample of at most five eligible instances per call,
+so the result is the union of up to ``rounds`` listings and may miss instances), fetches each
 instance's evidence-v2 bundle from the validator relay (``GET
 /instances/{id}/evidence?nonce=&schema=2``, the same API key) and verifies it with
 ``verify_runtime_bundle``. No TLS connection to the instance is needed: the quote binds the
@@ -322,7 +330,7 @@ async def collect(
 
 
 def write_document(path, document) -> None:
-    """Atomically replace ``path`` (readable by the proxy) with the document."""
+    """Atomically replace ``path`` with the document, world-readable (0644)."""
     target = Path(path)
     handle, temporary = tempfile.mkstemp(
         prefix=".e2e-keys-", dir=str(target.parent) if str(target.parent) else "."
@@ -338,9 +346,9 @@ def write_document(path, document) -> None:
 
 
 def verified_entries(document, chute_id, *, now=None) -> dict[str, dict]:
-    """The reference reader (the proxy's rule) for a request to ``chute_id``: an unknown schema
-    is refused; a document for another chute verifies nothing; an entry whose key is not 1184
-    bytes, or that is past ``valid_until``, is not verified."""
+    """The reference reader (the rule a reader of the document applies) for a request to
+    ``chute_id``: an unknown schema is refused; a document for another chute verifies nothing;
+    an entry whose key is not 1184 bytes, or that is past ``valid_until``, is not verified."""
     if not isinstance(document, dict) or document.get("schema") != SCHEMA:
         raise ValueError("unknown verified-keys document schema")
     instances = document.get("instances")
