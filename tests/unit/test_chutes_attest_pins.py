@@ -10,7 +10,7 @@ from chutes_attest.tdx_policy import DCAP_QVL_AUDITED_VERSION
 
 ATTEST = Path(__file__).resolve().parents[2]
 AUDITED_DCAP_QVL = "0.5.3"
-PACKAGE_VERSION = "0.11.0"
+PACKAGE_VERSION = "0.12.0"
 # The release floors clients check, each named by the behaviour it requires.
 VERIFIER_FLOOR = "0.2.0"  # the tagged public-quote slot, dcap-qvl 0.5.3, the policy modules
 GCP_TDX_IDENTITY_FLOOR = "0.3.0"  # the GCP TDX instance identity token
@@ -26,6 +26,7 @@ OFFLINE_RELEASE = "0.8.2"  # the offline entry points and NVIDIA appraisal polic
 COLLATERAL_SIGNER_RELEASE = "0.8.3"  # the TDX collateral signer pin
 RUNTIME_EVENTS_RELEASE = "0.9.0"  # runtime events and owner-held volume key facts
 INFERENCE_EVIDENCE_RELEASE = "0.10.0"  # the inference-evidence profile and the e2e-verifier
+GPU_SCOPE_RELEASE = "0.11.0"  # the attested GPU count in the answer and the clock code
 
 
 def _attest_pyproject() -> dict:
@@ -62,6 +63,7 @@ def test_version_floor_constant():
         COLLATERAL_SIGNER_RELEASE,
         RUNTIME_EVENTS_RELEASE,
         INFERENCE_EVIDENCE_RELEASE,
+        GPU_SCOPE_RELEASE,
     ):
         assert _release(floor) < _release(PACKAGE_VERSION), floor
     assert _attest_pyproject()["tool"]["poetry"]["version"] == chutes_attest.__version__

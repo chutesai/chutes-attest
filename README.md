@@ -34,7 +34,7 @@ certificate).
 chutes-attest is not published on PyPI. Install a release tag of this repository:
 
 ```
-git clone --branch v0.11.0 https://github.com/chutesai/chutes-attest
+git clone --branch v0.12.0 https://github.com/chutesai/chutes-attest
 pip install ./chutes-attest
 ```
 

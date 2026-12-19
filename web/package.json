@@ -1,6 +1,6 @@
 {
   "name": "chutes-attest-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Verify a Chutes inference instance's TEE evidence in the browser, as chutes-attest's inference-evidence profile does, and a TDX VM endpoint instance, as the exact-entry subset of chutes-vm-sdk's VM endpoint check.",
   "license": "LicenseRef-PolyForm-Shield-1.0.0 AND MIT",
   "type": "module",
