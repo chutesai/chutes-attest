@@ -45,7 +45,7 @@ if (result.verified) {
 | `code` | the `e2e-verifier` sidecar's codes: `ok`, `not_listed`, `quote_invalid`, `debug`, `tcb`, `measurement`, `key_binding`, `responder`, `gpu`, `workload`, `unavailable`, `timeout`, and `clock`: no decision, and the only cause is that NVIDIA's answer is dated after the device's clock by more than 60 s (ask the user to set the clock, then retry) |
 | `reason` | the checks that failed or could not be decided, one line each |
 | `validUntil` | the earliest of the verdict time plus `maxAge` (900 s), the collateral's next update and the expiry of NVIDIA's token |
-| `details` | layout, matched measurement row, GPU mode and what its check does not cover, `gpu` (on a pass: `{attested, of, mode, one_gpu}`, n GPUs attested of the row's N, 1 of 8 for a pod on one GPU of a shared VM), workload, TCB status, every check's result, and the verdict record of the Python profile |
+| `details` | layout, matched measurement row, GPU mode and its scope text, `gpu` (on a pass: `{attested, of, mode, one_gpu}`, n GPUs attested of the row's N, 1 of 8 for a pod on one GPU of a shared VM), workload, TCB status, every check's result, and the verdict record of the Python profile |
 
 `requireWorkloadBinding: true` refuses instances on VM images before 1.6.0. Hopper passes only as a
 whole 8-GPU board (a row of another count of Hopper GPUs never passes), and a GPU must be of the
@@ -63,12 +63,11 @@ TD passed (I1-I6: the GPU evidence is what a verified TD signed under the key bi
 Python sidecar does. Answers are read up to a bound. The package calls no
 other network API and never fetches its own WebAssembly: the page passes the bytes to `loadDcap`.
 
-Intel's and NVIDIA's answers are signed and checked here, so a relay in between cannot forge them.
-It can withhold them, and it can serve older genuine collateral: TCB Info and QE Identity issued up
-to 30 days before the verification (with `tcbEvaluationDataNumber` at least 19), and CRLs before
-their `nextUpdate`, which can hide a TCB recovery or a revocation published since. The Python
-verifier fetching from Intel directly does not have that exposure; `minTcbEvaluationDataNumber`
-raises the floor.
+Intel's and NVIDIA's answers are signed and checked here, so a relay in between can't forge them,
+but it can serve older genuine collateral: TCB Info and QE Identity issued up to 30 days before the
+verification (with `tcbEvaluationDataNumber` at least 19), and CRLs before their `nextUpdate`. Set
+`minTcbEvaluationDataNumber` to raise the floor, or use the Python verifier, which fetches from
+Intel directly.
 
 `fetchedAt` dates the verdict: it expires `maxAge` after the evidence was fetched (and never later
 than the collateral's next update or NVIDIA's token), a `fetchedAt` later than now counts as now,
