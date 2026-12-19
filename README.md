@@ -21,40 +21,13 @@ When `chutes-attest verify` exits 0:
   certificate the instance presented, so the TLS session ends inside the TEE;
 - the measurements equal a manifest whose signature verified before any connection.
 
-Limits:
+On SEV-SNP the manifest sets the TCB floor (`snp.min_tcb` and `snp.platform_baseline`). The
+built-in floors are low, so read those fields before relying on a pass.
 
-- The SEV-SNP TCB floor is, per component, the highest of a built-in floor for the processor
-  model, the manifest's `snp.platform_baseline` and its `snp.min_tcb`. The built-in floors are
-  low: Genoa bootloader 7, tee 0, snp 23, microcode 72, below the levels AMD's current security
-  bulletins name, and 0 for every component on Milan, Siena and Turin. The manifest therefore sets
-  the real floor: read its `min_tcb` and `platform_baseline` before relying on a pass. AMD
-  mitigation-vector bits and PLATFORM_INFO bits are required only when `snp.platform_baseline`
-  names them.
-- On GCP, Google joins the trust base. For SEV-SNP the SNP report measures only Google's
-  firmware; the image identity comes from the GCE vTPM measured boot (the manifest's
-  `vtpm_pcrs`), rooted in Google's EK/AK CA. Which OS the guest runs therefore rests on Google's software vTPM, not on AMD
-  hardware. For TDX, Google's host VMM sets MR_OWNER, so which instance a quote comes from rests
-  on Google's VMM; the TD's measurements are checked against Intel's signature either way. Google's
-  host registry vouches that the instance runs on a Google host; the registry document is
-  unsigned, so that check trusts TLS to storage.googleapis.com (see GCP).
-- A manifest-mode pass proves the image, not which instance you reached. On GCP the instance is
-  bound: `--gcp-identity` for SEV-SNP, the identity token and Google's provenance for TDX. On bare
-  metal the evidence binds only your nonce and the TLS key, so another genuine instance of the
-  same image passes too, and `--save-cert` pins that instance. The Chutes client from
-  vms.chutes.ai binds the instance: for containers it checks the instance's signed runtime
-  statement (owner, job and placement), and for SEV-SNP owner VMs on bare metal it checks
-  HOST_DATA against your claim keys, the VM and its launch.
-- A key-mode signature (`--manifest-key`) proves that the key holder signed the manifest, not that
-  the manifest was published: it is not checked against the Rekor transparency log. The trust
-  catalog serves the key beside the manifest, so keep the key you first trusted and compare it on
-  later fetches.
-- SEV-SNP launch measurements do not cover host-generated ACPI, SMBIOS or PCI tables; TDX measures
-  them in RTMR0.
-- A pass covers the attestation endpoint. Data-plane connections are covered only when pinned to
-  the attested serving certificate (see Serving certificate).
-- GPU instances also need NVIDIA verification through a verifier that is not published (see GPU
-  instances).
-- Side channels are outside the threat model.
+A manifest-mode pass identifies the image. On bare metal, save the attested certificate with
+`--save-cert` and pin it to stay on the instance you reached; on GCP, the identity options bind the
+instance (see GCP). Pin data-plane connections to the attested certificate (see Serving
+certificate).
 
 ## Install
 
@@ -89,7 +62,9 @@ jq -r .manifest_signature entry.json > measurements.json.sig
 jq -r .manifest_key entry.json > publisher.pem
 ```
 
-Entries for VMs select by `artifact_id`, `vcpus` and `memory_mib` instead of `image`.
+Entries for VMs select by `artifact_id`, `vcpus` and `memory_mib` instead of `image`. The catalog
+serves the key beside the manifest, so keep the key you first trusted and compare it on later
+fetches.
 
 ## Verify an instance
 
@@ -130,6 +105,9 @@ Run `chutes-attest verify --help` for every option, including TDX advisory handl
 
 ## GCP
 
+On GCP, Google is part of the trust base: for SEV-SNP the image identity comes from the GCE vTPM's
+measured boot (the manifest's `vtpm_pcrs`), and for TDX Google's host VMM sets MR_OWNER.
+
 - SEV-SNP: pass the exact GCE instance you expect with `--gcp-identity identity.json`
   (`expected_project_id`, `expected_zone`, `expected_instance_id`). The Google-signed attestation
   key must name that instance.
@@ -166,25 +144,20 @@ It is signed and quoted, but no container exists yet; it lets the owner check th
 releasing the image key. `intent_checks` refuses an awaiting statement, and an independent
 verifier must refuse it too.
 
-What a receipt-mode pass proves depends on the intent:
+The intent decides what a pass requires:
 
-- Reproduction and hardware capture are required by default. An intent that sets
-  `require_reproduced: false` or `require_hardware_qualified: false` accepts a receipt without
-  them; the transcript's `Reproduced bare-metal guest` line says whether anything was reproduced.
-- A receipt published under transparency mode `none` is refused unless the intent sets
-  `require_transparency: false`; its `receipt_transparency` row is then SKIPPED and the
-  `chutes_receipt` trust root `partial`. A SKIPPED row checked nothing.
-- `release_active` passes a `superseded` release, naming its successor, unless the intent sets
-  `require_active_release: true`; a `retired` release always fails.
+- Reproduction, hardware capture and transparency are required unless the intent sets
+  `require_reproduced`, `require_hardware_qualified` or `require_transparency` to false. The
+  transcript's `Reproduced bare-metal guest` line says whether anything was reproduced, and a
+  SKIPPED row checked nothing.
+- `release_active` passes a `superseded` release and names its successor; set
+  `require_active_release: true` to refuse it. A `retired` release always fails.
 - Each pin (`code_sha256`, `validator_ss58`, `min_image_version`, `image_config_digest` and the
-  others) fails its row when the statement does not carry or satisfy it. Without a pin, a field
-  such as `code_sha256` or `validator_ss58` is not checked.
-- Isolation is checked only when pinned. `isolated_netuid` in the intent, or
-  `--require-isolated N`, fails `isolation_intent` unless the statement names exactly that subnet;
-  `--require-isolated` exits 2 before connecting when the intent pins another netuid, and in
-  manifest mode. `endpoint_callers_sha256` requires the statement to state an isolated endpoint
-  for exactly that caller set with every restriction; without it a stated isolation is only
-  reported. Who may call an isolated endpoint is still decided by the Chutes validator.
+  others) fails its row when the statement does not carry or satisfy it. Fields without a pin are
+  not checked.
+- `isolated_netuid` in the intent, or `--require-isolated N`, requires the statement to name
+  exactly that subnet. `endpoint_callers_sha256` requires an isolated endpoint for exactly that
+  caller set, with every restriction.
 
 ## Runtime events
 
@@ -206,15 +179,8 @@ Under such a manifest a pass also means:
 - in receipt mode, the open placement in the log is the workload the statement names (row
   `runtime_events_placement`).
 
-Limits:
-
-- Bare-metal SEV-SNP has no runtime register. There the log is bound only by the agent's signed
-  statement and the report's REPORT_DATA: it shows what the measured agent recorded, and nothing
-  about a guest whose root is compromised by another route.
-- A register shows what was recorded, not that nothing else ran: anything with root in the guest
-  can add events, but it cannot remove one.
-- A verifier that does not know the block ignores it: on TDX it then refuses the extended RTMR3; on
-  SEV-SNP it checks nothing of the log.
+Bare-metal SEV-SNP has no runtime register; there the log is bound by the agent's signed statement
+and the report's REPORT_DATA.
 
 ## Owner-held volume keys
 
@@ -247,9 +213,8 @@ disable certificate verification (`--insecure`) to reach the bare address; that 
 ## GPU instances
 
 A GPU manifest (one with a `gpu` block), or a GPU instance in receipt mode, also requires NVIDIA
-GPU verification, which runs the external `chutes-nvattest` verifier. chutes-nvattest is not
-published, so chutes-attest cannot verify a GPU instance on its own: without it on `PATH`,
-verification fails (NOT VERIFIED). The GPU options of `verify` (`--require-gpu`,
+GPU verification, which runs the `chutes-nvattest` verifier from `PATH`. chutes-nvattest is not
+published, so GPU instances cannot be verified with chutes-attest alone. The GPU options of `verify` (`--require-gpu`,
 `--expected-binding`, `--owner-token-env`) apply only to GPU instances.
 
 The inference-evidence profile (below) does not use chutes-nvattest: it asks NVIDIA's Remote
@@ -308,22 +273,10 @@ named this chute, launch config and image. `verdict.gpu_attested` (and the recor
 n GPUs of the matched row's N (1 of 8 for a pod on one GPU of a shared VM), so a client can set its
 own policy on it.
 
-Limits:
-
-- With the API's live measurement list (`GET /servers/tdx/measurements`), which VM images count as
-  accepted rests on the API's word. A pinned list file in the same format removes that.
-- Instances on VM images before 1.6.0 bind no workload: P8 is `not_applicable`, and which chute
-  the instance serves is not attested (`require_workload_binding=True` refuses them).
-- A pass does not say which code the chute's image runs, so it does not prove that the private key
-  never leaves the TD.
-- NVSwitch evidence is bound into the quote from 1.6.0 but not appraised by NVIDIA here: on Hopper
-  the GPUs' own signed links show one board of 4 NVSwitches, not the switches' state. A one-GPU
-  pod's verdict covers its own GPU, not the VM's other GPUs or the other pods sharing the VM.
-- Hopper passes only as a whole 8-GPU board: a row of another count of Hopper GPUs (the list's
-  7-GPU H200 rows) never passes, and NVIDIA is not asked about it.
-- Hopper GPUs of one chip (GH100: H100, H200, H800, H20) are not told apart: a row's Hopper type is
-  checked to the chip.
-- Intel TDX only: evidence of any other TEE type is refused (request it with `include_amd=false`).
+To decide yourself which VM images count, pass a pinned measurement list file in the format of
+`GET /servers/tdx/measurements` instead of the live list. Instances on VM images before 1.6.0 bind
+no workload (P8 is `not_applicable`); `require_workload_binding=True` refuses them. The profile
+verifies Intel TDX evidence: request evidence with `include_amd=false`.
 
 ## In the browser
 
@@ -424,8 +377,8 @@ answers `timeout`. A request head must arrive within 5 s. The socket is created 
   (the runtime statement the guest agent signs, in receipt mode) and writes only their attested
   E2E keys to a file (`--serve` answers on a Unix socket instead, with an unversioned
   `GET /verify`; the socket is created with mode 0600, for its owner only). An entry is valid for
-  `--max-age` seconds from the request for its evidence. It works only against a validator that serves evidence v2; `api.chutes.ai` does
-  not, so there it refuses every instance. For `api.chutes.ai` use `e2e-verifier`.
+  `--max-age` seconds from the request for its evidence. It needs a validator that serves
+  evidence v2; for `api.chutes.ai` use `e2e-verifier`.
 - `chutes-attest verify-platform-contract` checks a platform contract, the platform measurements
   Chutes serves for VM images that customers bring themselves: it verifies the release receipt the
   contract embeds and requires every served measurement pin to equal exactly one entry of the
