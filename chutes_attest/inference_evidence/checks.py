@@ -62,6 +62,7 @@ from chutes_attest.inference_evidence.evidence import (
     parse_attested_body,
     parse_evidence,
 )
+from chutes_attest.inference_evidence.gpu_report import UnknownLayout
 from chutes_attest.inference_evidence.measurements import (
     ImageDigests,
     MeasurementList,
@@ -586,26 +587,43 @@ def check_gpu(
         return _failed("I7", "the GPU entries name more than one architecture"), None
     if (
         str(evidence.gpu_evidence[0].get("arch")).upper() == "HOPPER"
-        and row.gpu_count != HOPPER_FABRIC_GPUS
+        and row.gpu_count not in (1, HOPPER_FABRIC_GPUS)
     ):
-        # Hopper passes only as a whole Protected-PCIe board (``nras.HOPPER_FABRIC_GPUS``):
-        # refused here, so NVIDIA is never asked about GPUs that cannot pass.
+        # Hopper passes only as a whole Protected-PCIe board (``nras.HOPPER_FABRIC_GPUS``) or as the
+        # one GPU of a row of one: refused here, so NVIDIA is never asked about GPUs that cannot
+        # pass.
         return (
             _failed(
                 "I7",
                 f"row {row.name!r} has {row.gpu_count} Hopper GPUs; Hopper passes only as a whole "
-                f"Protected-PCIe board of {HOPPER_FABRIC_GPUS}",
+                f"Protected-PCIe board of {HOPPER_FABRIC_GPUS}, or as one GPU on a row of one",
             ),
             None,
         )
+    if (
+        str(evidence.gpu_evidence[0].get("arch")).upper() == "HOPPER"
+        and row.gpu_count == 1
+        and (
+            row.nvswitch_count
+            or evidence.nvswitch_evidence_raw is not None
+            and nvswitch_entries(evidence.nvswitch_evidence_raw) != []
+        )
+    ):
+        return _failed("I7", "one Hopper GPU comes without NVSwitches"), None
     if gpu_report_sha256s(evidence) is None:
         return _failed("I7", "a GPU entry carries no base64 report"), None
-    refused = gpu_model_refusal(evidence.gpu_evidence, row.expected_gpus)
+    unknown = None
+    try:
+        refused = gpu_model_refusal(evidence.gpu_evidence, row.expected_gpus)
+    except UnknownLayout as exc:
+        refused, unknown = None, str(exc)
     if refused is not None:
         return _failed("I7", refused), None
     refused = report_nonce_refusal(evidence.gpu_evidence, challenge.hex())
     if refused is not None:
         return _failed("I7", refused), None
+    if unknown is not None:
+        return _unproven("I7", unknown), None
     if answer is None:
         return _unproven("I7", f"{count} GPUs and no NVIDIA answer for them"), None
     verdict = appraise(

@@ -2,6 +2,53 @@
 
 Releases before 0.11.0 are described in their GitHub release notes.
 
+## 0.13.0
+
+### Added
+
+- **GPU instances verify without another program.** Manifest and receipt mode ask NVIDIA's Remote
+  Attestation Service for its verdict on the GPUs, and check the answer up to pinned NVIDIA
+  certificates (`chutes_attest/gpu_nras.py`). `chutes-nvattest` on `PATH` is not used. One GPU passes in
+  mode `none`, and eight Hopper GPUs with their NVSwitches in mode `protected-pcie`. Every report's
+  device signature, certificate chain and nonce is checked before anything is sent.
+- **`gpu_verify.verify_nvidia` requires `gpu_count`**, the number of GPUs ordered or signed for. Any
+  other number is refused.
+- **The GPU's architecture is read from its certificate.** A GPU of another chip than the known ones is
+  refused, and so is evidence that names another architecture than its certificate.
+- **Both layouts of NVIDIA's signed reports.** Reports whose additional data starts with a header
+  (`NVDAOD` version 2), as newer NVIDIA drivers write it, are read in every mode and in `web/`, and are
+  judged in NVIDIA's claims version 4.0: under the rules of 3.0, and with revocation answers that NVIDIA
+  states to be signed and fresh. A header of an unknown version is no verdict.
+- **Model binding.** `chutes_attest/model_manifest.py` computes the `chutes-model-manifest/v1` digest
+  of a Hugging Face repository at a commit, and `chutes-runtime-events/v1` has the `model` event: the
+  agent checked one model's files against its declared digest before the workload started.
+  Manifest and receipt mode name the models recorded for the open placement in the row
+  `runtime_events`, and `verify --expected-models` refuses an instance that records others or none.
+- **Inference profile: one Hopper GPU.** I7 passes one Hopper GPU on a measurement row of one, when it
+  signs single-GPU passthrough (SPT) and comes without NVSwitches. Its `gpu_mode` is `none`, and
+  `gpu.one_gpu` is true. A row of 8 takes a whole Protected-PCIe board, and every other count of Hopper
+  GPUs is refused. The same rule is in `web/`.
+
+### Changed
+
+- **Several Hopper GPUs** in one instance pass only in mode `protected-pcie`, as a whole board of 8 GPUs
+  with the evidence of its 4 NVSwitches.
+- **Receipt mode asks NVIDIA last.** When the receipt, the intent or the hardware fails, the row
+  `nvidia_devices` fails and nothing is sent.
+- **NVSwitch rules** are the ones NVIDIA's LS10 reports meet: lock status `01`, and protected-PCIe
+  status `aa` when a report carries that field.
+- **No verdict when the cause lies with NVIDIA** (`VerifierUnavailable`, exit 2): a request that fails
+  or times out, an HTTP error of its service, an answer or key list that is not one, a key the list
+  does not have, or a signing certificate or claims version this version does not know. Evidence its
+  service refuses as unreadable (HTTP 400, 413, 415 or 422) is refused.
+- **`tdx_verify.UpdateRequired`**, a subclass of `VerifierUnavailable`: trying again does not help until
+  this package or the machine's NVIDIA driver is updated.
+- **chutes-attest-web 0.3.0.**
+
+### Removed
+
+- `gpu_verify.validate_verifier_result` and the constants of the `chutes-nvattest` result format.
+
 ## 0.12.0
 
 ### Added

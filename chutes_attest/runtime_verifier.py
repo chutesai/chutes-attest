@@ -52,6 +52,8 @@ class RuntimeVerificationResult(VerificationResult):
     relay_only: bool = False
     reproduced_bare_metal: bool = False
     provider_dependent: bool = False
+    # "attested" for a passed result whose event log records models for the open placement: the agent
+    # compared their files with the digests ``recorded_models`` names before the workload started.
     model_weight_identity: str = "not-attested"
     receipt_id: str | None = None
     serving_spki_sha256: str | None = None
@@ -176,6 +178,64 @@ def _statement_placement(statement) -> dict:
     }
 
 
+def recorded_models(result) -> list | None:
+    """The models a passed result's event log records for the open placement, as ``repo_id``,
+    ``revision`` and ``manifest_sha256``; None for a result that did not pass, whose log may be
+    anyone's, and without a passing ``runtime_events`` row."""
+    return _logged_models(result) if result.passed else None
+
+
+def _logged_models(result) -> list | None:
+    row = next((check for check in result.checks if check.name == "runtime_events"), None)
+    if row is None or not row.passed or row.skipped or not result.runtime_events:
+        return None
+    return [
+        {name: model[name] for name in ("repo_id", "revision", "manifest_sha256")}
+        for model in result.runtime_events["models"]
+    ]
+
+
+def models_detail(models) -> str:
+    """What a passing ``runtime_events`` row adds for the open placement's ``models``: nothing
+    without one."""
+    if not models:
+        return ""
+    return "; models the agent checked before the workload started: " + ", ".join(
+        f"{model['repo_id']} at {model['revision']} (manifest sha256 {model['manifest_sha256']})"
+        for model in models
+    )
+
+
+def expected_models_check(result, expected) -> Check:
+    """Row ``expected_models``: the verified event log of ``result`` (of ``verify_instance``,
+    ``verify_instance_v2`` or ``verify_runtime_bundle``) records exactly the models ``expected`` for
+    the open placement (``runtime_events.check_models``). It fails without a verified log, and for a
+    result that did not pass: the log's row alone says that the log fits the quote, not that the quote
+    is genuine. The caller adds the row to the result and to its verdict. ``ValueError`` for a malformed
+    expectation."""
+    from chutes_attest import runtime_events as rt
+
+    models = _logged_models(result)
+    if models is None:
+        return Check(
+            "expected_models",
+            False,
+            "no verified runtime event log, so no model is attested",
+        )
+    if not result.passed:
+        return Check(
+            "expected_models", False, "the instance failed another check, see its rows"
+        )
+    state = rt.State(events=[], current=result.runtime_events["placement"], models=models)
+    try:
+        rt.check_models(state, expected)
+    except rt.RuntimeEventsRefused as exc:
+        return Check("expected_models", False, str(exc))
+    return Check(
+        "expected_models", True, "the log records exactly the expected models for the open placement"
+    )
+
+
 def runtime_events_rows(statement, manifest, quoted) -> tuple:
     """``(rows, state, replayed)`` for a manifest naming runtime events; ``([], None, None)``
     for one that names none and a statement without a log; a failing ``runtime_events`` row for
@@ -185,7 +245,8 @@ def runtime_events_rows(statement, manifest, quoted) -> tuple:
     every digest is H(label, body), it replays to ``quoted`` (the quoted RTMR3 or PCR15; nothing
     on bare-metal SEV-SNP, where the statement signature and REPORT_DATA are the only binding), it
     starts with the agent's ``agent-ready`` for the statement's agent key, and no operator
-    ``guest-ops`` login was granted this boot. ``runtime_events_placement``: the open placement is
+    ``guest-ops`` login was granted this boot; its detail names the models recorded for
+    the open placement. ``runtime_events_placement``: the open placement is
     the one the statement states (owner, job, chute, image digest and repository, code hash,
     placement generation, isolation, root, encrypted-image config), and an applied image key was
     recorded as released. ``replayed`` is the register value of the log (None when it does not
@@ -244,7 +305,8 @@ def runtime_events_rows(statement, manifest, quoted) -> tuple:
             "runtime_events",
             True,
             f"{len(events)} runtime events {where}; no operator guest login this boot; "
-            f"{state.earlier_placements} earlier placement(s) this boot",
+            f"{state.earlier_placements} earlier placement(s) this boot"
+            + models_detail(state.models),
         )
     ]
     try:
@@ -1090,7 +1152,17 @@ async def verify_runtime_bundle(
             tdx_collateral_source=tdx_collateral_source,
         )
         result.checks.extend(checks)
-        if s.gpu:
+        if s.gpu and not all(check.passed for check in result.checks):
+            # As on the manifest path: NVIDIA is asked only about the GPUs of a machine whose own
+            # checks passed.
+            result.checks.append(
+                Check(
+                    "nvidia_devices",
+                    False,
+                    "NVIDIA was not asked about the GPUs: the checks above failed",
+                )
+            )
+        elif s.gpu:
             from chutes_attest.gpu_verify import (
                 evidence_identities,
                 gpu_nonce,
@@ -1108,21 +1180,20 @@ async def verify_runtime_bundle(
             # expected_gpus pin (the receipt key signs them with or without a signed shape). Read
             # before the verifier runs: a profile naming none, or an identifier without an
             # attested architecture, fails here, whatever NVIDIA's service answers.
-            pinned_architectures = launch_profile_architectures(
-                selected_launch_profile(document, pin)
-            )
-            # The bundle's switch list selects the CLI's multi-GPU mode: protected-pcie with its
-            # switch evidence, from-evidence for an empty list (the none and nvle placements
-            # alike); the passing row names the attested mode.
+            launch_profile = selected_launch_profile(document, pin)
+            pinned_architectures = launch_profile_architectures(launch_profile)
+            # The bundle's switch list decides whether the GPUs are appraised as Protected PCIe; for
+            # an empty list their signed reports state the mode (none or nvle). The passing row
+            # names the attested mode.
             attested_mode = await verify_nvidia(
                 verified_bundle.nvidia_evidence,
                 gpu_nonce(s.gpu.nvidia_nonce, s.keys.agent_spki_sha256),
                 timeout,
                 nvswitch_evidence=verified_bundle.nvswitch_evidence,
+                gpu_count=launch_profile["gpu_count"],
             )
-            # The verdict repeats every device's evidence architecture (NRAS authenticates it,
-            # ``validate_verifier_result``); the devices' set of architectures must be exactly
-            # the set the receipt profile pins.
+            # NRAS authenticates every device's evidence architecture; the devices' set of
+            # architectures must be exactly the set the receipt profile pins.
             if {item["architecture"] for item in identities} != pinned_architectures:
                 raise ValueError(
                     "GPU evidence architecture differs from the architecture of the selected "
@@ -1172,6 +1243,8 @@ async def verify_runtime_bundle(
         else:
             result.snp_report = parsed
         result.passed = all(check.passed for check in result.checks)
+        if recorded_models(result):
+            result.model_weight_identity = "attested"
         result.reproduced_bare_metal = bool(
             result.passed
             and verified_bundle.provider == "bare-metal"

@@ -10,7 +10,10 @@ import { chipName, describeReport, featureFlag, FEATURE_FLAG_NAMES, protectedPci
 
 const POLICY_SCHEMA = "chutes.nvattest-appraisal-policy";
 const POLICY_VERSION = 3;
+/** The claims version asked for: 3.0, or 4.0 for reports whose opaque data has a header
+ * (``hasHeader``). */
 export const CLAIMS_VERSION = "3.0";
+export const CLAIMS_VERSION_4 = "4.0";
 const MAX_ISSUER_LENGTH = 256;
 const MAX_VERSION_LENGTH = 64;
 const MAX_RECORDED_LENGTH = 128;
@@ -238,6 +241,11 @@ export function loadPolicy(text: string): Policy {
   return { document, sha256: sha256Hex(utf8Encode(text)) };
 }
 
+/** The policy text as it is, for a text whose sha256 the caller pins. */
+export function pinnedPolicy(text: string): Policy {
+  return { document: parse(text) as JsonObject, sha256: sha256Hex(utf8Encode(text)) };
+}
+
 function matches(actual: JsonValue | undefined, expected: JsonValue): boolean {
   if (typeof expected === "boolean") return actual === expected;
   if (expected instanceof JsonObject) {
@@ -325,7 +333,8 @@ export async function appraiseEat(args: {
   for (const [name, expected] of document.get("overall_required") as JsonObject) {
     if (!matches(claims.get(name) ?? null, expected)) throw new PolicyError(`${leg.name} overall token: ${name} is not ${JSON.stringify(expected)}`);
   }
-  if (!pyEquals(claims.get("x-nvidia-ver") ?? null, CLAIMS_VERSION)) throw new PolicyError(`${leg.name} overall token: x-nvidia-ver is not ${CLAIMS_VERSION}`);
+  const claimsVersion = document.get("claims_version") as string;
+  if (!pyEquals(claims.get("x-nvidia-ver") ?? null, claimsVersion)) throw new PolicyError(`${leg.name} overall token: x-nvidia-ver is not ${claimsVersion}`);
   if (document.get("require_eat_nonce") === true && !pyEquals(claims.get("eat_nonce") ?? null, nonce)) {
     throw new PolicyError(`${leg.name} overall token: eat_nonce is missing or foreign`);
   }

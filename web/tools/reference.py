@@ -390,7 +390,7 @@ def scenarios():
         every,
         lambda c: vec.verify(c, gpu=vec.gpu_answer(c, answered_at=vec.gpu_answer(c).answered_at - 60)),
     )
-    add("row_gpu_count_one", ("pro6000-1.5.0-one-gpu",), lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], gpu_count=1))))
+    add("row_gpu_count_one", every, lambda c: vec.verify(c, measurements=vec.measurement_list(T._relabel(c.meta["measurement"]["name"], gpu_count=1))))
     add("gpus_off", every, lambda c: vec.verify(c, check_gpus=False))
     add("no_listed_config", bound, lambda c: vec.verify(c, config_id=None))
     add("other_listed_config", bound, lambda c: vec.verify(c, config_id=other))
@@ -637,6 +637,159 @@ def policy_cases():
     return {"resolve": out, "verdicts": verdicts}
 
 
+def hopper_cases():
+    """I7 (``checks.check_gpu``) on Hopper evidence and NVIDIA answers signed by test keys, under the
+    packaged policies with the test signer trusted: one GPU and other sets, in both layouts of the
+    reports' opaque data, on rows of several counts."""
+    from types import SimpleNamespace
+
+    from chutes_attest.inference_evidence import checks, gpu_report, nras
+    from chutes_attest.inference_evidence.nvattest import policy as rules
+
+    from tests.fixtures import nvidia_synthetic as nv
+
+    texts, policies = {}, {}
+    for version in ("3.0", "4.0"):
+        texts[version] = json.dumps(nv.trusting_test_signer(nras.load_policy(version)).document)
+        policies[version] = rules.Policy(
+            document=json.loads(texts[version]),
+            sha256=hashlib.sha256(texts[version].encode()).hexdigest(),
+        )
+
+    def headed(board, header=nv.HEADER, units=slice(None)):
+        for unit in board.gpus[units]:
+            unit.header = header
+        return board
+
+    def with_opaque(edit):
+        board = nv.Board(1, header=nv.HEADER)
+        unit = board.gpus[0]
+        data = nv.opaque_data(list(unit.fields.items()), unit.header)
+        unit.opaque = edit(data)
+        assert unit.opaque != data
+        return board
+
+    version_field = b"\x22\x00\x85\x00\x02\x00\x00\x02"
+
+    boards = {
+        "one": nv.Board(1),
+        "one signing PPCIE": nv.Board(1, flag=nv.PPCIE),
+        "one signing MPT": nv.Board(1, flag=nv.MPT),
+        "two": nv.Board(2),
+        "eight on their own": nv.Board(8),
+        "a whole board": nv.Board(8, 4),
+        "one with a header": headed(nv.Board(1)),
+        "one of a later minor version": headed(nv.Board(1), nv.HEADER[:9] + b"\x07\x01\x00"),
+        "one with a header signing PPCIE": headed(nv.Board(1, flag=nv.PPCIE)),
+        "one with a header signing MPT": headed(nv.Board(1, flag=nv.MPT)),
+        "a whole board with headers": headed(nv.Board(8, 4)),
+        "a board of both layouts": headed(nv.Board(8, 4), units=slice(3, 4)),
+        "one of an unknown major version": headed(nv.Board(1), b"NVDAOD" + bytes([0, 0, 3, 0, 0, 0])),
+        "one of an older major version": headed(nv.Board(1), b"NVDAOD" + bytes([0, 0, 1, 0, 0, 0])),
+        "one of an unknown profile": headed(nv.Board(1), b"NVDAOD" + bytes([1, 0, 2, 0, 0, 0])),
+        "one with a header cut off": with_opaque(lambda data: data[:9]),
+        "one with a byte after its fields": with_opaque(lambda data: data + b"\x00"),
+        "one with its last field cut off": with_opaque(lambda data: data[:-1]),
+        "one with a field twice": with_opaque(lambda data: data + data[-8:]),
+        "one with the version field twice": with_opaque(
+            lambda data: data + version_field
+        ),
+        "one whose version field differs": with_opaque(
+            lambda data: data.replace(version_field, b"\x22\x00\x85\x00\x01\x00\x00")
+        ),
+        "one without the version field": with_opaque(
+            lambda data: data.replace(version_field, b"")
+        ),
+    }
+    # NVIDIA's answer in another claims version, and one claim of a GPU's token changed.
+    chain = "x-nvidia-gpu-driver-rim-cert-chain"
+    signed, fresh = "x-nvidia-cert-ocsp-response-valid", "x-nvidia-cert-ocsp-nonce-matches"
+    answers = {
+        "": (None, None),
+        "3.0 answer": ("3.0", None),
+        "4.0 answer": ("4.0", None),
+        "a missed reference value": (None, lambda claims: claims.update(measres="fail")),
+        "another version on the GPU": (
+            None, lambda claims: claims.update({"x-nvidia-gpu-claims-version": "3.0"})
+        ),
+        "no version on the GPU": (
+            None, lambda claims: claims.pop("x-nvidia-gpu-claims-version", None)
+        ),
+        "no signed revocation answer": (None, lambda claims: claims[chain].update({signed: False})),
+        "no fresh revocation answer": (None, lambda claims: claims[chain].update({fresh: None})),
+        "neither stated": (None, lambda claims: (claims[chain].pop(signed, 0), claims[chain].pop(fresh, 0))),
+        "neither, and refused for it": (
+            None, lambda claims: claims[chain].update({signed: False, fresh: False})
+        ),
+        "neither, and debug on": (
+            None, lambda claims: (claims[chain].update({signed: False}), claims.update(dbgstat="enabled"))
+        ),
+        "neither, and no revocation status": (
+            None, lambda claims: claims[chain].update({signed: False, "x-nvidia-cert-ocsp-status": None})
+        ),
+        "neither, and no chain": (None, lambda claims: claims.pop(chain)),
+        "neither, and another device": (
+            None, lambda claims: (claims[chain].update({signed: False}), claims.update(ueid="1"))
+        ),
+    }
+    rows = [(1, 0, "[]"), (1, None, None), (1, 4, "[]"), (1, 0, "[{}]"), (1, 0, "{}"), (2, 0, "[]"), (8, 4, "[]")]
+    out = []
+    sets = [(name, board, "") for name, board in boards.items()] + [
+        (name, boards[name], kind)
+        for name in ("one", "one with a header", "a whole board with headers")
+        for kind in answers
+        if kind
+    ]
+    for name, board, kind in sets:
+        service = nv.Nras(board)
+        given, change = answers[kind]
+        if change is not None:
+            service.change["GPU-0"] = change
+        if kind.startswith("neither, "):
+            service.change["GPU-overall"] = lambda claims: claims.update(
+                {"x-nvidia-overall-att-result": False}
+            )
+        gpus = [unit.item() for unit in board.gpus]
+        try:
+            request, asked_for = nras.gpu_request(gpus, nv.NONCE), nras.request_claims_version(gpus)
+        except (gpu_report.UnknownLayout, nras.GpuVerdictError):
+            request, asked_for = b"", "4.0"
+        text, policy = texts[asked_for], policies[asked_for]
+        body = json.dumps(service.answer(rules.GPU_LEG, board.gpus, given or asked_for)).encode()
+        keys = json.dumps(service.keys()).encode()
+        name = f"{name}, {kind}" if kind else name
+        for count, nvswitch_count, raw in rows:
+            for asked in (True, False):
+                row = SimpleNamespace(
+                    name="row", expected_gpus=("h200",), gpu_count=count, nvswitch_count=nvswitch_count
+                )
+                evidence = SimpleNamespace(gpu_evidence=gpus, nvswitch_evidence_raw=raw)
+                answer = nras.GpuAnswer(request, 200, body, nv.NOW, nras.parse_gpu_keys(keys))
+                check, verdict = checks.check_gpu(
+                    evidence, row, bytes.fromhex(nv.NONCE), answer if asked else None, policy=policy
+                )
+                out.append(
+                    {
+                        "name": f"{name}, row of {count}, switches {nvswitch_count} {raw}, asked {asked}",
+                        "policy": text,
+                        "nonce": nv.NONCE,
+                        "gpus": gpus,
+                        "row": {"gpu_count": count, "nvswitch_count": nvswitch_count},
+                        "nvswitch_raw": raw,
+                        "answer": {"body": b64(body), "keys": b64(keys), "request": b64(request), "at": nv.NOW}
+                        if asked
+                        else None,
+                        "result": check.result,
+                        "detail": check.detail,
+                        "mode": verdict.mode if verdict else None,
+                        "attested": verdict.attested() if verdict else None,
+                        "scope": verdict.scope_text if verdict else None,
+                        "record": verdict.record() if verdict else None,
+                    }
+                )
+    return out
+
+
 def main() -> None:
     target = Path(sys.argv[1])
     global CURRENT_CASE
@@ -663,7 +816,10 @@ def main() -> None:
             results.append(item)
     tdx = tdx_cases()
     policy = policy_cases()
-    target.write_text(json.dumps({"scenarios": results, "tdx": tdx, "policy": policy, "blobs": BLOBS}))
+    hopper = hopper_cases()
+    target.write_text(
+        json.dumps({"scenarios": results, "tdx": tdx, "policy": policy, "hopper": hopper, "blobs": BLOBS})
+    )
     print(f"{len(results)} scenarios, {len(tdx)} quote verifications, {len(policy['resolve'])} TCB resolutions -> {target}")
 
 

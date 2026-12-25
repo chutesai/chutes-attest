@@ -35,7 +35,8 @@ CI (`.github/workflows/ci.yml`) runs `make test` on `ubuntu-24.04` with its CPyt
   (`e2e_verified_keys_v1.json`). `tests/unit/runtime_bundle_kit.py` builds a signed evidence-v2
   bundle (statement, agent certificate, delegation leaf) from test keys for the `e2e-keys` tests.
   The synthetic SEV-SNP chain's RSA key is a test key embedded in `snp_synthetic.py`; it signs
-  nothing outside these tests.
+  nothing outside these tests. `nvidia_synthetic.py` makes GPU and NVSwitch evidence and NVIDIA
+  answers from keys made at run time.
 
 ## Dependencies
 
@@ -44,10 +45,10 @@ CI (`.github/workflows/ci.yml`) runs `make test` on `ubuntu-24.04` with its CPyt
 module-identity fallback in `chutes_attest/tdx_policy.py` applies to; `chutes_attest/tdx_verify.py`
 refuses any other installed version.
 
-GPU verification in manifest and receipt mode runs the external `chutes-nvattest` verifier, which
-is not part of this package and is not published; no test runs it. The inference-evidence
-profile's GPU check (`chutes_attest/inference_evidence/nras.py`) needs no external verifier; its
-tests appraise recorded NVIDIA answers offline. Manifest verification calls `cosign` on PATH; the
+GPU verification (`chutes_attest/gpu_nras.py` in manifest and receipt mode,
+`chutes_attest/inference_evidence/nras.py` in the inference-evidence profile) asks NVIDIA's Remote
+Attestation Service at run time. Its tests run offline: on recorded evidence with NVIDIA's recorded
+answers, and on evidence and answers signed by test keys. Manifest verification calls `cosign` on PATH; the
 tests replace it with stubs.
 
 ## Install
