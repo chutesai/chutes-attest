@@ -17,10 +17,15 @@ chutes_attest/inference_evidence/nvattest/
     MisconfiguredError), as chutesai/chutes-sandboxes 0.8.4 carries it, with the package name
     changed: MIT License, Copyright (c) 2024 Jon Durbin (notice M2 below).
 
+chutes_attest/policy/gpu_claims_v3.json, chutes_attest/policy/gpu_claims_v4.json
+    Chutes' GPU appraisal policies, which state the claims of NVIDIA's Remote Attestation Service a
+    GPU is accepted with, in claims versions 3.0 and 4.0: MIT License, Copyright (c) 2024 Jon Durbin
+    (notice M2 below).
+
 web/src/ (except web/src/tdx/)
     The TypeScript port of chutes_attest/inference_evidence/ (notice M1 below); its port of
     chutes_attest/inference_evidence/nvattest/ (web/src/nras/jwks.ts, policy.ts, spdm.ts,
-    chain.ts, and policyText.ts, the policy's text) is under notice M2 below.
+    chain.ts, and policyText.ts, the policies' texts) is under notice M2 below.
 
 web/dcap-wasm/, web/dcap/dcap.wasm
     dcap.wasm is compiled from dcap-qvl 0.5.3 (https://github.com/Phala-Network/dcap-qvl, MIT

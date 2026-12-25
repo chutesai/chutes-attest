@@ -10,11 +10,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { b64decodeValidate } from "../src/b64.js";
-import { nvidiaMayBeAsked, verdictRecord, verifyWithBinding, type Binding, type VerifyInferenceArgs } from "../src/checks.js";
+import { checkGpu, nvidiaMayBeAsked, verdictRecord, verifyWithBinding, type Binding, type VerifyInferenceArgs } from "../src/checks.js";
 import { ChuteEvidenceError, parseChuteEvidence } from "../src/chuteEvidence.js";
 import { keyBinding } from "../src/common.js";
 import { parseMeasurements, type ImageDigests } from "../src/measurements.js";
-import { parseGpuKeys } from "../src/nras/nras.js";
+import { gpuAttested, gpuRecord, gpuScopeText, parseGpuKeys } from "../src/nras/nras.js";
+import { pinnedPolicy } from "../src/nras/policy.js";
 import { fromHex } from "../src/bytes.js";
 import { parse } from "../src/json.js";
 import { evaluateTdxVerdict, resolveTcbViaModuleIdentity, TdxPolicyError } from "../src/tdx/policy.js";
@@ -36,6 +37,7 @@ interface Scenario {
 let scenarios: Scenario[] = [];
 let tdx: Record<string, any>[] = [];
 let policy: { resolve: Record<string, any>[]; verdicts: Record<string, any>[] } = { resolve: [], verdicts: [] };
+let hopper: Record<string, any>[] = [];
 let blobs: Record<string, string> = {};
 let dir = "";
 
@@ -50,6 +52,7 @@ beforeAll(async () => {
   scenarios = value.scenarios;
   tdx = value.tdx;
   policy = value.policy;
+  hopper = value.hopper;
   blobs = value.blobs;
   await ensureDcap();
 }, 600_000);
@@ -197,6 +200,71 @@ describe("the TypeScript verifier agrees with the Python profile", () => {
     }
     expect(mismatches).toEqual([]);
   }, 600_000);
+
+  it("on one Hopper GPU, a whole board and the sets between them", async () => {
+    const mismatches: string[] = [];
+    for (const item of hopper) {
+      const a = item.answer;
+      const [check, verdict] = await checkGpu(
+        { gpuEvidence: parse(JSON.stringify(item.gpus)), nvswitchEvidenceRaw: item.nvswitch_raw } as any,
+        { name: "row", expectedGpus: ["h200"], gpuCount: item.row.gpu_count, nvswitchCount: item.row.nvswitch_count } as any,
+        fromHex(item.nonce),
+        a === null
+          ? null
+          : { request: blob(a.request)!, status: 200, body: blob(a.body)!, answeredAt: a.at, keys: parseGpuKeys(blob(a.keys)!), error: null },
+        pinnedPolicy(item.policy),
+      );
+      const got = {
+        result: check.result,
+        mode: verdict?.mode ?? null,
+        attested: verdict === null ? null : plain(gpuAttested(verdict)),
+        scope: verdict === null ? null : gpuScopeText(verdict),
+        record: verdict === null ? null : plain(gpuRecord(verdict)),
+        detail: check.result === "fail" ? null : check.detail,
+      };
+      const want = { result: item.result, mode: item.mode, attested: item.attested, scope: item.scope, record: item.record, detail: item.result === "fail" ? null : item.detail };
+      if (canonical(got) !== canonical(want)) mismatches.push(`${item.name}: TS=${canonical(got)} PY=${canonical(want)}`);
+    }
+    expect(mismatches).toEqual([]);
+    const passed = hopper.filter((item) => item.result === "pass").map((item) => item.name);
+    expect(passed).toEqual([
+      "one, row of 1, switches 0 [], asked True",
+      "one, row of 1, switches None None, asked True",
+      "a whole board, row of 8, switches 4 [], asked True",
+      "one with a header, row of 1, switches 0 [], asked True",
+      "one with a header, row of 1, switches None None, asked True",
+      "one of a later minor version, row of 1, switches 0 [], asked True",
+      "one of a later minor version, row of 1, switches None None, asked True",
+      "a whole board with headers, row of 8, switches 4 [], asked True",
+      "one whose version field differs, row of 1, switches 0 [], asked True",
+      "one whose version field differs, row of 1, switches None None, asked True",
+      "one without the version field, row of 1, switches 0 [], asked True",
+      "one without the version field, row of 1, switches None None, asked True",
+      "one, 3.0 answer, row of 1, switches 0 [], asked True",
+      "one, 3.0 answer, row of 1, switches None None, asked True",
+      "one, another version on the GPU, row of 1, switches 0 [], asked True",
+      "one, another version on the GPU, row of 1, switches None None, asked True",
+      "one, no version on the GPU, row of 1, switches 0 [], asked True",
+      "one, no version on the GPU, row of 1, switches None None, asked True",
+      "one, no signed revocation answer, row of 1, switches 0 [], asked True",
+      "one, no signed revocation answer, row of 1, switches None None, asked True",
+      "one, no fresh revocation answer, row of 1, switches 0 [], asked True",
+      "one, no fresh revocation answer, row of 1, switches None None, asked True",
+      "one, neither stated, row of 1, switches 0 [], asked True",
+      "one, neither stated, row of 1, switches None None, asked True",
+      "one with a header, 4.0 answer, row of 1, switches 0 [], asked True",
+      "one with a header, 4.0 answer, row of 1, switches None None, asked True",
+      "a whole board with headers, 4.0 answer, row of 8, switches 4 [], asked True",
+    ]);
+    // A header of an unknown version is no verdict on every row that takes the evidence.
+    const unproven = hopper.filter((item) => item.name.startsWith("one of an ") && item.row.gpu_count === 1 && item.row.nvswitch_count !== 4 && item.nvswitch_raw !== "[{}]" && item.nvswitch_raw !== "{}");
+    expect(unproven.length).toBe(12);
+    expect(new Set(unproven.map((item) => item.result))).toEqual(new Set(["unproven"]));
+    // Without a signed and fresh revocation answer there is no verdict, and any other miss fails.
+    const revocation = (kinds: string[]) => hopper.filter((item) => item.name.startsWith("one with a header, ") && kinds.some((kind) => item.name.includes(`, ${kind}, row of 1, switches 0 [], asked True`))).map((item) => item.result);
+    expect(revocation(["no signed revocation answer", "no fresh revocation answer", "neither stated", "neither, and refused for it"])).toEqual(["unproven", "unproven", "unproven", "unproven"]);
+    expect(revocation(["neither, and debug on", "neither, and no revocation status", "neither, and no chain", "neither, and another device"])).toEqual(["fail", "fail", "fail", "fail"]);
+  });
 
   it("verifies every recorded quote as the Python DCAP layer does", async () => {
     expect(tdx.length).toBe(28);

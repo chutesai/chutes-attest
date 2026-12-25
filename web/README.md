@@ -50,8 +50,9 @@ if (result.verified) {
 | `details` | layout, matched measurement row, GPU mode and its scope text, `gpu` (on a pass: `{attested, of, mode, one_gpu}`, n GPUs attested of the row's N, 1 of 8 for a pod on one GPU of a shared VM), `workload` (on a pass of a quote that binds it, VM image 1.6.0 and later: `{chute_id, config_id, image_digest}` as the TD attested them; else null. To pin image digests, compare them with it, count a pass with null as a pin failure, and read it rather than `record.workload`), TCB status, every check's result, and the verdict record of the Python profile |
 
 `requireWorkloadBinding: true` refuses instances on VM images before 1.6.0. Hopper passes only as a
-whole 8-GPU board (a row of another count of Hopper GPUs never passes), and a GPU must be of the
-model of one of the matched row's GPU types, as in the Python profile.
+whole 8-GPU board or, on a row of one GPU, as that GPU in single-GPU passthrough without NVSwitches (a
+row of another count of Hopper GPUs never passes), and a GPU must be of the model of one of the matched
+row's GPU types, as in the Python profile.
 
 ## A TDX VM endpoint
 

@@ -72,11 +72,16 @@ _SIGNER_CHAIN_PEM = re.compile(
 
 
 class VerifierUnavailable(RuntimeError):
-    """No verdict: the verifier's own inputs (library, collateral, NVIDIA verifier) cannot decide.
+    """No verdict: the verifier's own inputs (library, collateral, NVIDIA's service) cannot decide.
 
     Never a verdict against the TD: the manifest path exits 2 "verification could not complete"
     and the receipt path reports a failing ``runtime_evidence`` row.
     """
+
+
+class UpdateRequired(VerifierUnavailable):
+    """No verdict, and asking again gives none either: something has to be updated first. The message
+    names it: this package, or the NVIDIA driver of the machine."""
 
 
 class TdxQuoteRejected(ValueError):

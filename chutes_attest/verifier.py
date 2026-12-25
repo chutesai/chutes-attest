@@ -438,7 +438,7 @@ async def _direct_runtime_events(
     import asyncio
 
     from chutes_attest import runtime_events as rt
-    from chutes_attest.runtime_verifier import runtime_events_register
+    from chutes_attest.runtime_verifier import models_detail, runtime_events_register
 
     register, baseline = runtime_events_register(manifest)
     fetch = fetch or _fetch_runtime_events
@@ -486,7 +486,8 @@ async def _direct_runtime_events(
             "runtime_events",
             True,
             f"{len(events)} runtime events replay to the quoted {register}; no operator guest "
-            f"login this boot; {state.earlier_placements} earlier placement(s) this boot",
+            f"login this boot; {state.earlier_placements} earlier placement(s) this boot"
+            + models_detail(state.models),
         ),
         replayed,
         state.summary(),
@@ -718,9 +719,9 @@ async def verify_instance(
     in ``accepted_advisory_ids``. ``tdx_collateral_source`` is intel-pcs (default), phala-pccs or
     an https:// PCCS (else TDX_COLLATERAL_SOURCE). Stale collateral, another dcap-qvl version or
     an unreachable collateral service raise ``tdx_verify.VerifierUnavailable`` (no verdict), and
-    so does an NVIDIA verification that could not complete (the CLI's canonical exit 2, another
-    verifier build, a result that contradicts the request). ``tee_type`` ("tdx" or "sev-snp")
-    selects the verifier; when omitted it is taken from the manifest, else "tdx".
+    so does an NVIDIA verification that could not complete (NVIDIA's service gave no answer, or
+    the clocks disagree). ``tee_type`` ("tdx" or "sev-snp") selects the verifier; when omitted it
+    is taken from the manifest, else "tdx".
 
     ``expected_gcp_identity`` ({expected_project_id, expected_zone, expected_instance_id[,
     expected_project_number, expected_instance_name]}) is required exactly when the manifest's
@@ -1079,13 +1080,14 @@ async def _verify_owner_gpu(
         result.gpu_placement_binding = validate_owner_document(
             document, manifest.gpu, nonce, pinned_pubkey_sha256
         )
-        # The TD's switch list selects the CLI's multi-GPU mode; verify_nvidia
-        # applies its own bound and returns the attested mode.
+        # The TD's switch list decides whether the GPUs are appraised as Protected PCIe;
+        # verify_nvidia returns the attested mode.
         attested_mode = await verify_nvidia(
             document["evidence"],
             document["gpu_nonce"],
             timeout,
             nvswitch_evidence=document["nvswitch_evidence"],
+            gpu_count=manifest.gpu.count,
         )
         checks.append(
             Check(
@@ -1096,8 +1098,8 @@ async def _verify_owner_gpu(
             )
         )
     except VerifierUnavailable:
-        # No verdict (the CLI's canonical exit 2, another verifier build, a result that
-        # contradicts the request): exit 2, "could not complete", never a decided NVIDIA FAIL.
+        # No verdict (NVIDIA's service gave no answer, or the clocks disagree): exit 2, "could not
+        # complete", never a decided NVIDIA FAIL.
         raise
     except (
         OSError,

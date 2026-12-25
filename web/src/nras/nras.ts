@@ -15,9 +15,12 @@ import {
   applyGpuModeRules,
   applySwitchModeRules,
   CLAIMS_VERSION,
+  CLAIMS_VERSION_4,
+  GPU_LEG,
   loadPolicy,
   MisconfiguredError,
   nrasTokens,
+  pinnedPolicy,
   policyAnchors,
   PolicyError,
   policyMode,
@@ -26,8 +29,8 @@ import {
   type LegAppraisal,
   type Policy,
 } from "./policy.js";
-import { POLICY_TEXT } from "./policyText.js";
-import { chipName, featureFlag, parseGpuReport, SpdmError, switchPdiSet, type GpuReport } from "./spdm.js";
+import { POLICY_4_TEXT, POLICY_TEXT } from "./policyText.js";
+import { chipName, featureFlag, hasHeader, parseGpuReport, SpdmError, switchPdiSet, UnknownLayout, type GpuReport } from "./spdm.js";
 
 export const NRAS_ORIGIN = "https://nras.attestation.nvidia.com";
 export const NRAS_ATTEST_URL = `${NRAS_ORIGIN}/v4/attest/gpu`;
@@ -36,6 +39,8 @@ export const NRAS_ISSUER = NRAS_ORIGIN;
 export const PPCIE_PER_GPU_MODE = "ppcie-per-gpu";
 export const NVLE_MODE = "nvle";
 export const GPU_MODE_BY_ARCHITECTURE: Record<string, string> = { HOPPER: PPCIE_PER_GPU_MODE, BLACKWELL: NVLE_MODE };
+/** One Hopper GPU on a row of one: the policy's mode of a GPU passed through on its own. */
+export const SINGLE_HOPPER_MODE = "none";
 const COUNT_RULES = obj([
   ["gpu_count", "expected"],
   ["distinct_device_certificates", true],
@@ -43,6 +48,11 @@ const COUNT_RULES = obj([
 export const VERIFIER = "nras";
 export const SWITCH_EVIDENCE = "not appraised";
 export const POLICY_SHA256 = "52db81ae2eee2a4a35910d1e1b946b628a2ec4c3fdf827f3a06fae81e02cce1e";
+export const POLICY_4_SHA256 = "ad727a357b0d417c9f6e109636b30e074b714cbc22e125e5d1258d2d829a4db1";
+/** What NVIDIA states of its own revocation answer for a certificate chain: signed by its responder,
+ * and an answer to the nonce it sent. */
+const REVOCATION_ANSWER = new Set(["x-nvidia-cert-ocsp-response-valid", "x-nvidia-cert-ocsp-nonce-matches"]);
+export const NO_REVOCATION_ANSWER = "NVIDIA got no signed and fresh answer on whether the GPUs' certificates are revoked";
 const MAX_GPUS = 64;
 const MAX_ARCHITECTURE = 64;
 export const MAX_REQUEST_BYTES = 4 * 1024 * 1024;
@@ -83,6 +93,9 @@ const SPDM_NONCE_END = 36;
 export const CLOCK_SKEW_SECONDS = 60;
 export const NVLE_ONE_GPU = "nvle-one-gpu";
 export const SCOPE_TEXTS: Record<string, string> = {
+  [SINGLE_HOPPER_MODE]:
+    "NVIDIA's verdict on its GPU, the only one the matched measurement names. The GPU's signed " +
+    "report names NVIDIA's single-GPU passthrough mode (SPT).",
   [PPCIE_PER_GPU_MODE]:
     "NVIDIA's verdict on each of its GPUs. The GPUs run in NVIDIA's Protected-PCIe multi-GPU " +
     "mode; the NVSwitches and the Protected-PCIe setup between the GPUs were not checked.",
@@ -103,16 +116,19 @@ export class GpuVerdictError extends InferenceEvidenceError {
   }
 }
 
-let packaged: Policy | null = null;
+const packaged = new Map<string, Policy>();
 
-/** The packaged appraisal policy; its sha256 must be ``POLICY_SHA256``. */
-export function packagedPolicy(): Policy {
-  if (packaged === null) {
-    const policy = loadPolicy(POLICY_TEXT);
-    if (policy.sha256 !== POLICY_SHA256) throw new Error(`the packaged GPU appraisal policy is ${policy.sha256}, not the pinned ${POLICY_SHA256}`);
-    packaged = policy;
-  }
-  return packaged;
+/** The packaged appraisal policy for answers in ``claimsVersion``; its sha256 must be
+ * ``POLICY_SHA256`` or ``POLICY_4_SHA256``. */
+export function packagedPolicy(claimsVersion: string = CLAIMS_VERSION): Policy {
+  const known = packaged.get(claimsVersion);
+  if (known !== undefined) return known;
+  const newer = claimsVersion === CLAIMS_VERSION_4;
+  const policy = newer ? pinnedPolicy(POLICY_4_TEXT) : loadPolicy(POLICY_TEXT);
+  const pinned = newer ? POLICY_4_SHA256 : POLICY_SHA256;
+  if (policy.sha256 !== pinned) throw new Error(`the packaged GPU appraisal policy is ${policy.sha256}, not the pinned ${pinned}`);
+  packaged.set(claimsVersion, policy);
+  return policy;
 }
 
 export function sharedVm(gpuCount: unknown, expectedGpuCount: unknown): string | null {
@@ -164,6 +180,8 @@ export interface GpuVerdict {
   /** ``unavailable`` because a token or signing certificate was not yet valid at the time of the
    * answer: the local clock is behind NVIDIA's. */
   clockBehind: boolean;
+  /** The claims version NVIDIA was asked for. */
+  claimsVersion: string;
 }
 
 export function gpuVerdictSharedVm(verdict: GpuVerdict): string | null {
@@ -173,7 +191,7 @@ export function gpuVerdictSharedVm(verdict: GpuVerdict): string | null {
 
 export function gpuScopeText(verdict: GpuVerdict): string | null {
   if (verdict.mode === null) return null;
-  if (verdict.oneGpu) return verdict.result === "pass" ? SCOPE_TEXTS[NVLE_ONE_GPU]! : null;
+  if (verdict.oneGpu) return verdict.result === "pass" ? SCOPE_TEXTS[verdict.mode === NVLE_MODE ? NVLE_ONE_GPU : verdict.mode]! : null;
   return SCOPE_TEXTS[verdict.mode] ?? null;
 }
 
@@ -191,7 +209,7 @@ export function gpuRecord(verdict: GpuVerdict): Record<string, unknown> | null {
     mode: verdict.mode,
     expected_gpu_count: verdict.expectedGpuCount,
     switch_evidence: SWITCH_EVIDENCE,
-    claims_version: CLAIMS_VERSION,
+    claims_version: verdict.claimsVersion,
     policy_sha256: verdict.policySha256,
     token_kid: verdict.tokenKid,
   };
@@ -230,7 +248,25 @@ function entries(gpuEvidence: unknown): JsonObject[] {
   return gpuEvidence as JsonObject[];
 }
 
-/** ``gpu_request``: the NRAS request body for these GPU entries under ``nonce`` (``n``, hex). */
+/** ``request_claims_version``: the claims version NVIDIA is asked for about these canonical entries,
+ * 4.0 when their reports' opaque data has a header, else 3.0. Entries of both layouts are refused. */
+function requestClaimsVersion(list: JsonObject[]): string {
+  const headers = new Set<boolean>();
+  list.forEach((entry, index) => {
+    const name = `GPU ${index}'s report`;
+    try {
+      headers.add(hasHeader(b64decodeValidate(entry.get("evidence") as string), name));
+    } catch (error) {
+      if (error instanceof SpdmError) throw new GpuVerdictError(`${name} is refused: ${error.message}`);
+      throw error;
+    }
+  });
+  if (headers.size !== 1) throw new GpuVerdictError("the GPUs' reports have opaque data in different layouts");
+  return headers.has(true) ? CLAIMS_VERSION_4 : CLAIMS_VERSION;
+}
+
+/** ``gpu_request``: the NRAS request body for these GPU entries under ``nonce`` (``n``, hex). Throws
+ * ``UnknownLayout`` for a report NVIDIA cannot be asked about by this version. */
 export function gpuRequest(gpuEvidence: unknown, nonce: string): Uint8Array {
   if (typeof nonce !== "string" || !NONCE_HEX.test(nonce)) throw new GpuVerdictError("the GPU nonce is not 64 lower-case hex characters");
   const list = entries(gpuEvidence);
@@ -246,7 +282,7 @@ export function gpuRequest(gpuEvidence: unknown, nonce: string): Uint8Array {
       ),
     ],
     ["arch", list[0]!.get("arch")!],
-    ["claims_version", CLAIMS_VERSION],
+    ["claims_version", requestClaimsVersion(list)],
   ]);
   const body = utf8Encode(dumps(payload));
   if (body.length > MAX_REQUEST_BYTES) throw new GpuVerdictError(`the NRAS request would exceed ${MAX_REQUEST_BYTES} bytes`);
@@ -278,7 +314,8 @@ function identityChip(identity: ChainIdentity): string {
   return words.length ? words[0]! : "";
 }
 
-/** ``gpu_model_refusal``: why these GPUs are not of the row's GPU types, or null. */
+/** ``gpu_model_refusal``: why these GPUs are not of the row's GPU types, or null. Throws
+ * ``UnknownLayout`` for a report this version cannot read. */
 export function gpuModelRefusal(gpuEvidence: JsonObject[], gpuTypes: string[]): string | null {
   const wanted = gpuTypes.map((name) => (Object.hasOwn(GPU_MODELS, name.toLowerCase()) ? GPU_MODELS[name.toLowerCase()]! : null));
   for (let index = 0; index < gpuEvidence.length; index++) {
@@ -287,8 +324,9 @@ export function gpuModelRefusal(gpuEvidence: JsonObject[], gpuTypes: string[]): 
     let chip: string | null;
     try {
       model = identityChip(chainIdentity(b64decodeValidate(entry.get("certificate") as string)));
-      chip = chipName(parseGpuReport(b64decodeValidate(entry.get("evidence") as string)));
+      chip = chipName(parseGpuReport(b64decodeValidate(entry.get("evidence") as string), `GPU ${index}'s report`));
     } catch (error) {
+      if (error instanceof UnknownLayout) throw error;
       return `GPU ${index}'s certificate chain or report cannot be read: ${String((error as Error)?.message ?? error).slice(0, 200)}`;
     }
     if (!wanted.some((known) => known !== null && known[0] === model && (known[1] === null || known[1] === chip))) {
@@ -388,11 +426,17 @@ function digestOf(token: string): JsonValue {
   return ["DIGEST", ["SHA-256", sha256Hex(asciiBytes(token))]];
 }
 
+/** ``gpu_mode``: the rule for GPUs of ``architecture`` on a row of ``expectedGpuCount``. */
+export function gpuMode(architecture: string, expectedGpuCount: unknown): string | undefined {
+  if (architecture === "HOPPER" && (expectedGpuCount === 1 || expectedGpuCount === 1n)) return SINGLE_HOPPER_MODE;
+  return Object.hasOwn(GPU_MODE_BY_ARCHITECTURE, architecture) ? GPU_MODE_BY_ARCHITECTURE[architecture]! : undefined;
+}
+
 export function oneGpuForm(mode: string | null, reports: GpuReport[], expectedGpuCount: unknown): boolean {
   return mode === NVLE_MODE && reports.length === 1 && (!pyEquals(expectedGpuCount as JsonValue, 1) || featureFlag(reports[0]!) === SPT);
 }
 
-/** ``apply_gpu_rule`` (step 6). Returns whether the one-GPU form applied. Throws ``PolicyError``
+/** ``apply_gpu_rule`` (step 6). Returns whether a one-GPU form applied. Throws ``PolicyError``
  * or ``MisconfiguredError``. */
 export function applyGpuRule(
   mode: string,
@@ -407,11 +451,11 @@ export function applyGpuRule(
     applySwitchModeRules(SINGLE_GPU_RULES, ONE_GPU_LABEL, reports);
     return true;
   }
-  if (mode === NVLE_MODE) applyCountRules(COUNT_RULES, mode, reports, expectedGpuCount, certificateSha256s);
+  if (mode === NVLE_MODE || mode === SINGLE_HOPPER_MODE) applyCountRules(COUNT_RULES, mode, reports, expectedGpuCount, certificateSha256s);
   const rules = policyMode(policy, mode);
   applyGpuModeRules(rules, mode, architectures, reports, requiresExpectedGpuCount(policy, mode) ? expectedGpuCount : null, certificateSha256s);
   applySwitchModeRules(rules, mode, reports);
-  return false;
+  return mode === SINGLE_HOPPER_MODE;
 }
 
 class Refused extends Error {
@@ -428,6 +472,34 @@ function unreadable(error: unknown): boolean {
   return error instanceof Unreadable || error instanceof CertificateError || error instanceof ChainError || error instanceof TokenError || error instanceof TypeError;
 }
 
+/** ``appraise_the_rest``: for an answer that failed ``appraiseUnder(policy)``, its appraisal under the
+ * policy without ``REVOCATION_ANSWER``, when that is all its GPU tokens miss; else null. NVIDIA's
+ * overall verdict is false when one of them is, so it is left out too. */
+async function appraiseTheRest(appraiseUnder: (policy: Policy) => Promise<LegAppraisal>, policy: Policy, detached: Map<string, string>): Promise<LegAppraisal | null> {
+  const required = policy.document.get(GPU_LEG.required) as JsonObject;
+  const eased = obj([...required].map(([claim, value]) => [claim, isObject(value) ? obj([...value].filter(([field]) => !REVOCATION_ANSWER.has(field))) : value]));
+  const without: Policy = {
+    document: obj([...policy.document].map(([key, value]) => [key, key === "overall_required" ? obj([]) : key === GPU_LEG.required ? eased : value])),
+    sha256: policy.sha256,
+  };
+  let rest: LegAppraisal;
+  try {
+    rest = await appraiseUnder(without);
+  } catch (error) {
+    if (error instanceof PolicyError || unreadable(error)) return null;
+    throw error;
+  }
+  // Every token verified, and every other claim holds.
+  const missed = [...detached.values()].some((token) => {
+    const claims = tokenClaims(token);
+    return [...required].some(
+      ([claim, wanted]) =>
+        isObject(wanted) && [...wanted].some(([field, value]) => REVOCATION_ANSWER.has(field) && !pyEquals((claims.get(claim) as JsonObject).get(field) ?? null, value)),
+    );
+  });
+  return missed ? rest : null;
+}
+
 /**
  * ``appraise``: NVIDIA's verdict on these GPU entries under ``nonce`` (``n``, hex), checked.
  * Never throws for what NVIDIA, Chutes or the record supplied: every outcome is a verdict.
@@ -437,8 +509,10 @@ export async function appraise(
   nonce: string,
   answer: GpuAnswer,
   expectedGpuCount: number | bigint,
-  policy: Policy = packagedPolicy(),
+  given?: Policy,
 ): Promise<GpuVerdict> {
+  let claimsVersion = CLAIMS_VERSION;
+  let policy = given ?? packagedPolicy(claimsVersion);
   let reports: Uint8Array[] = [];
   for (const entry of gpuEvidence) {
     try {
@@ -468,15 +542,20 @@ export async function appraise(
     mode: state.mode,
     oneGpu: state.oneGpu,
     clockBehind,
+    claimsVersion,
   });
   let appraisal: LegAppraisal;
   try {
-    let expected: Uint8Array;
+    let expected: Uint8Array = new Uint8Array(0);
+    let unknown: string | null = null;
     try {
       expected = gpuRequest(gpuEvidence, nonce);
+      claimsVersion = requestClaimsVersion(gpuEvidence);
+      policy = given ?? packagedPolicy(claimsVersion);
     } catch (error) {
-      if (error instanceof GpuVerdictError) throw new Refused("fail", `the GPU evidence is refused: ${error.message}`);
-      throw error;
+      if (error instanceof UnknownLayout) unknown = error.message;
+      else if (error instanceof GpuVerdictError) throw new Refused("fail", `the GPU evidence is refused: ${error.message}`);
+      else throw error;
     }
     const identities: ChainIdentity[] = [];
     const certificates: string[] = [];
@@ -493,11 +572,14 @@ export async function appraise(
     if (new Set(certificates).size !== certificates.length) throw new Refused("fail", "the GPU evidence repeats a device certificate");
     const refusedNonce = reportNonceRefusal(gpuEvidence, nonce);
     if (refusedNonce !== null) throw new Refused("fail", refusedNonce);
+    if (unknown !== null) throw new Refused("unavailable", unknown);
+    const applied = policy.document.get("claims_version") as string;
+    if (applied !== claimsVersion) throw new Refused("unavailable", `the policy given is of claims version ${applied}, and these reports take ${claimsVersion}`);
     if (answer.request.length !== expected.length || answer.request.some((b, i) => b !== expected[i])) {
-      throw new Refused("fail", "the recorded NRAS request is not these GPUs' evidence under the key binding (nv-attest's request form, claims version 3.0)");
+      throw new Refused("fail", "the recorded NRAS request is not these GPUs' evidence under the key binding (nv-attest's request form, claims version " + claimsVersion + ")");
     }
     const architecture = gpuEvidence[0]!.get("arch") as string;
-    const mode = Object.hasOwn(GPU_MODE_BY_ARCHITECTURE, architecture) ? GPU_MODE_BY_ARCHITECTURE[architecture]! : undefined;
+    const mode = gpuMode(architecture, expectedGpuCount);
     if (mode === undefined) {
       throw new Refused("fail", `no GPU rule takes architecture ${JSON.stringify(architecture).slice(0, 40)} (HOPPER: ${PPCIE_PER_GPU_MODE}, BLACKWELL: ${NVLE_MODE})`);
     }
@@ -529,12 +611,20 @@ export async function appraise(
     } catch (error) {
       if (!unreadable(error)) throw error;
     }
+    const jwks = answer.keys.document;
+    const appraiseUnder = (applied: Policy) => appraiseEat({ overall, detached, nonce, identities, policy: applied, jwks, now: answer.answeredAt });
+    let noRevocationAnswer = false;
     try {
-      appraisal = await appraiseEat({ overall, detached, nonce, identities, policy, jwks: answer.keys.document, now: answer.answeredAt });
+      appraisal = await appraiseUnder(policy);
     } catch (error) {
-      if (error instanceof PolicyError) throw new Refused("fail", `NVIDIA's answer fails the appraisal: ${error.message}`);
-      if (unreadable(error)) throw new Refused("fail", `NVIDIA's answer cannot be verified: ${(error as Error).message}`);
-      throw error;
+      if (error instanceof PolicyError) {
+        const rest = await appraiseTheRest(appraiseUnder, policy, detached);
+        if (rest === null) throw new Refused("fail", `NVIDIA's answer fails the appraisal: ${error.message}`);
+        // No verdict, like a clock behind NVIDIA's (below): only once every later rule passed.
+        appraisal = rest;
+        noRevocationAnswer = true;
+      } else if (unreadable(error)) throw new Refused("fail", `NVIDIA's answer cannot be verified: ${(error as Error).message}`);
+      else throw error;
     }
     const top = tokenClaims(overall);
     if (top.get("iss") !== NRAS_ISSUER || appraisal.iss !== NRAS_ISSUER) throw new Refused("fail", `the overall token's issuer is not ${NRAS_ISSUER}`);
@@ -561,7 +651,7 @@ export async function appraise(
       if (error instanceof SpdmError) throw new Refused("fail", `a GPU report is refused: ${error.message}`);
       throw error;
     }
-    state.oneGpu = oneGpuForm(mode, parsed, expectedGpuCount);
+    state.oneGpu = mode === SINGLE_HOPPER_MODE || oneGpuForm(mode, parsed, expectedGpuCount);
     try {
       applyGpuRule(mode, gpuEvidence.map((e) => e.get("arch") as string), parsed, expectedGpuCount, identities.map((i) => i.deviceCertificateSha256), policy);
     } catch (error) {
@@ -571,6 +661,7 @@ export async function appraise(
     }
     const refusedFabric = mode === PPCIE_PER_GPU_MODE ? hopperFabricRefusal(parsed) : null;
     if (refusedFabric !== null) throw new Refused("fail", refusedFabric);
+    if (noRevocationAnswer) throw new Refused("unavailable", NO_REVOCATION_ANSWER);
     if (clockBehind !== null) throw new Refused("unavailable", clockBehind, true);
   } catch (error) {
     if (error instanceof Refused) return verdict(error.result, error.detail, error.clockBehind);
@@ -579,14 +670,14 @@ export async function appraise(
   const drivers = [...new Set(appraisal.devices.map((d) => pyText(d.claims.get("driver_version"))))].sort();
   const vbioses = [...new Set(appraisal.devices.map((d) => pyText(d.claims.get("vbios_version"))))].sort();
   const verified =
-    `NRAS's verdict on ${count} GPUs verifies (claims ${CLAIMS_VERSION}, overall true, ` +
+    `NRAS's verdict on ${count} GPUs verifies (claims ${claimsVersion}, overall true, ` +
     `${appraisal.kids.length} signing key(s), each up to a pinned anchor, measres ` +
     `success, driver ${drivers.join(", ")}, VBIOS ${vbioses.join(", ")}); mode ${state.mode}: `;
   if (state.oneGpu) {
     const shared = sharedVm(count, expectedGpuCount);
     const head = shared ? `${verified.slice(0, -2)}, ${shared} (SPT): ` : verified;
     const counted = shared ? "" : `the row's ${expectedGpuCount}, `;
-    return verdict("pass", `${head}1 BLACKWELL GPU signing single-GPU passthrough mode SPT (not 0xaa), ${counted}its own device certificate, switch evidence absent`);
+    return verdict("pass", `${head}1 ${gpuEvidence[0]!.get("arch") as string} GPU signing single-GPU passthrough mode SPT (not 0xaa), ${counted}its own device certificate, switch evidence absent`);
   }
   const signed =
     state.mode === PPCIE_PER_GPU_MODE

@@ -29,6 +29,7 @@ import {
   type GpuVerdict,
 } from "./nras/nras.js";
 import type { Policy } from "./nras/policy.js";
+import { UnknownLayout } from "./nras/spdm.js";
 import * as rd from "./reportData.js";
 import { sha256, sha256Hex } from "./sha256.js";
 import { collateralNextUpdates, TdxQuoteRejected, VerifierUnavailable, verifyTdxQuoteOffline, type TdxOptions, type TdxVerdict } from "./tdx/verify.js";
@@ -327,16 +328,32 @@ export async function checkGpu(
   }
   const archs = evidence.gpuEvidence.map((e) => e.get("arch") ?? null);
   if (!archs.every((a) => pyEquals(a, archs[0]!))) return [failed("I7", "the GPU entries name more than one architecture"), null];
-  if (String(archs[0]).toUpperCase() === "HOPPER" && BigInt(row.gpuCount) !== BigInt(HOPPER_FABRIC_GPUS)) {
-    // Hopper passes only as a whole Protected-PCIe board: refused here, so NVIDIA is never asked
-    // about GPUs that cannot pass.
-    return [failed("I7", `row '${row.name}' has ${row.gpuCount} Hopper GPUs; Hopper passes only as a whole Protected-PCIe board of ${HOPPER_FABRIC_GPUS}`), null];
+  const hopper = String(archs[0]).toUpperCase() === "HOPPER";
+  const single = BigInt(row.gpuCount) === 1n;
+  if (hopper && !single && BigInt(row.gpuCount) !== BigInt(HOPPER_FABRIC_GPUS)) {
+    // Hopper passes only as a whole Protected-PCIe board or as the one GPU of a row of one: refused
+    // here, so NVIDIA is never asked about GPUs that cannot pass.
+    return [failed("I7", `row '${row.name}' has ${row.gpuCount} Hopper GPUs; Hopper passes only as a whole Protected-PCIe board of ${HOPPER_FABRIC_GPUS}, or as one GPU on a row of one`), null];
+  }
+  if (hopper && single) {
+    const switches = nvswitchEntries(evidence.nvswitchEvidenceRaw);
+    if ((row.nvswitchCount !== null && BigInt(row.nvswitchCount) !== 0n) || (evidence.nvswitchEvidenceRaw !== null && switches?.length !== 0)) {
+      return [failed("I7", "one Hopper GPU comes without NVSwitches"), null];
+    }
   }
   if (!gpuReportsDecode(evidence)) return [failed("I7", "a GPU entry carries no base64 report"), null];
-  const wrongModel = gpuModelRefusal(evidence.gpuEvidence, row.expectedGpus);
+  let wrongModel: string | null = null;
+  let unknown: string | null = null;
+  try {
+    wrongModel = gpuModelRefusal(evidence.gpuEvidence, row.expectedGpus);
+  } catch (error) {
+    if (!(error instanceof UnknownLayout)) throw error;
+    unknown = error.message;
+  }
   if (wrongModel !== null) return [failed("I7", wrongModel), null];
   const wrongNonce = reportNonceRefusal(evidence.gpuEvidence, toHex(challenge));
   if (wrongNonce !== null) return [failed("I7", wrongNonce), null];
+  if (unknown !== null) return [unproven("I7", unknown), null];
   if (answer === null) return [unproven("I7", `${count} GPUs and no NVIDIA answer for them`), null];
   const verdict = await appraise(evidence.gpuEvidence, toHex(challenge), answer, row.gpuCount, policy);
   const said = `GPU verdict by NVIDIA (NRAS), its tokens checked against NVIDIA's key set: ${verdict.detail.slice(0, 900)}`;

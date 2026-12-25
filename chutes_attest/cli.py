@@ -251,6 +251,14 @@ def verify(
             "(or none) is NOT VERIFIED (exit 1)."
         ),
     ),
+    expected_models: Optional[str] = typer.Option(
+        None,
+        help=(
+            "JSON file with the models you expect the instance to record, a list of repo_id, "
+            "revision and manifest_sha256: any other set in its verified runtime event log (or "
+            "none) is NOT VERIFIED (exit 1)."
+        ),
+    ),
     owner_token_env: Optional[str] = typer.Option(
         None,
         help=(
@@ -299,6 +307,7 @@ def verify(
         )
     )
     expected_gpu_binding = _load_expected_binding(expected_binding)
+    models = _load_expected_models(expected_models)
     expected_spki = _expected_spki(expected_spki_sha256)
     tdx_collateral_source = _collateral_source(tdx_collateral_source)
     owner_token = None
@@ -540,6 +549,13 @@ def verify(
         )
         result.passed = result.passed and matches
 
+    from chutes_attest.runtime_verifier import expected_models_check, recorded_models
+
+    if models is not None:
+        row = expected_models_check(result, models)
+        result.checks.append(row)
+        result.passed = result.passed and row.passed
+
     table = Table(title=f"Attestation of {host}:{port}", show_lines=False)
     table.add_column("check", style="bold")
     table.add_column("result")
@@ -618,6 +634,30 @@ def verify(
             "attested placement identity: " + json.dumps(placement, sort_keys=True),
             markup=False,
         )
+    recorded = recorded_models(result)
+    if recorded:
+        console.print(
+            "models the agent checked before the workload started: "
+            + json.dumps(recorded, sort_keys=True),
+            markup=False,
+        )
+        if not placement:
+            # Manifest mode: the image and code that decide which model answers. Receipt mode names
+            # them in the placement identity above.
+            logged = result.runtime_events["placement"] or {}
+            names = (
+                "owner",
+                "chute_id",
+                "job_id",
+                "container_repository",
+                "container_manifest_digest",
+                "code_sha256",
+            )
+            console.print(
+                "the placement that recorded them: "
+                + json.dumps({name: logged.get(name) for name in names}, sort_keys=True),
+                markup=False,
+            )
     binding = getattr(result, "gpu_placement_binding", None)
     if binding is not None:
         console.print(
@@ -1430,6 +1470,32 @@ def _load_expected_binding(path: Optional[str]) -> Optional[dict]:
         err_console.print(f"[red]invalid --expected-binding file:[/red] {exc}")
         raise typer.Exit(code=2)
     return binding
+
+
+def _load_expected_models(path: Optional[str]) -> Optional[list]:
+    """Read --expected-models FILE (a JSON list of models) before any network I/O."""
+    if path is None:
+        return None
+    from chutes_attest import runtime_events as rt
+    from chutes_attest.inference_evidence.common import InferenceEvidenceError, load_json
+
+    try:
+        models = load_json(Path(path).read_bytes(), "the file", 65536, InferenceEvidenceError)
+        if not isinstance(models, list) or not models:
+            raise ValueError("expected a nonempty JSON list")
+        for model in models:
+            if not isinstance(model, dict) or set(model) != rt.MODEL_IDENTITY_KEYS:
+                raise ValueError("a model is not exactly repo_id, revision and manifest_sha256")
+            rt.validate_body(rt.MODEL, {"config_id": "expected", **model})
+        if len({(model["repo_id"], model["revision"]) for model in models}) != len(models):
+            raise ValueError("a model is named twice")
+    except rt.RuntimeEventsRefused as exc:
+        err_console.print(f"[red]invalid --expected-models file:[/red] {exc.detail}")
+        raise typer.Exit(code=2)
+    except (OSError, ValueError) as exc:
+        err_console.print("[red]invalid --expected-models file:[/red] " + console_text(exc))
+        raise typer.Exit(code=2)
+    return models
 
 
 def _load_model_a_identity(path: Optional[str]) -> Optional[str]:

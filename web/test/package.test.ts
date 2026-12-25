@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DCAP_WASM_SHA256, dcapVersion, loadDcap } from "../src/dcap/dcap.js";
-import { POLICY_SHA256, packagedPolicy } from "../src/nras/nras.js";
+import { POLICY_4_SHA256, POLICY_SHA256, packagedPolicy } from "../src/nras/nras.js";
 import { policyAnchors } from "../src/nras/policy.js";
-import { POLICY_TEXT } from "../src/nras/policyText.js";
+import { POLICY_4_TEXT, POLICY_TEXT } from "../src/nras/policyText.js";
 import { sha256Hex } from "../src/sha256.js";
 import { INTEL_SGX_ROOT_CA_DER, INTEL_SGX_ROOT_CA_SHA256 } from "../src/tdx/verify.js";
 import { utf8Encode } from "../src/bytes.js";
@@ -62,6 +62,10 @@ describe("the trust roots and the policy", () => {
     ]);
     const nras = readFileSync(`${REPO}chutes_attest/inference_evidence/nras.py`, "utf8");
     expect(nras).toContain(`POLICY_SHA256 = "${POLICY_SHA256}"`);
+    expect(POLICY_4_TEXT).toBe(readFileSync(`${REPO}chutes_attest/policy/gpu_claims_v4.json`, "utf8"));
+    expect(packagedPolicy("4.0").sha256).toBe(POLICY_4_SHA256);
+    expect(policyAnchors(packagedPolicy("4.0"))).toEqual(policyAnchors(packagedPolicy()));
+    expect(nras).toContain(`POLICY_4_SHA256 = "${POLICY_4_SHA256}"`);
   });
 });
 

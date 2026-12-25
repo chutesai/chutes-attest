@@ -34,7 +34,7 @@ certificate).
 chutes-attest is not published on PyPI. Install a release tag of this repository:
 
 ```
-git clone --branch v0.12.0 https://github.com/chutesai/chutes-attest
+git clone --branch v0.13.0 https://github.com/chutesai/chutes-attest
 pip install ./chutes-attest
 ```
 
@@ -165,9 +165,17 @@ A manifest with a `runtime_events` block (`{"protocol": "chutes-runtime-events/v
 image whose guest records what it serves in a runtime register: the agent's start, an operator
 `guest_ops` login, each placement (account, job, image digest, code hash, isolation, the encrypted
 image's key and the volumes), each key that reached the placement (kind and volume, no key
-material) and each teardown, each recorded before the step takes effect. The register is RTMR3 on
-TDX (the manifest's `rtmr3` is then its value at boot) and the GCE vTPM's PCR15 on Google Cloud
-SEV-SNP. `chutes_attest/runtime_events.py` is the protocol.
+material), each model the signed launch declares once its files matched the declared digest, and each
+teardown, each recorded before the step takes effect. The register is RTMR3 on TDX (the manifest's
+`rtmr3` is then its value at boot) and the GCE vTPM's PCR15 on Google Cloud SEV-SNP.
+`chutes_attest/runtime_events.py` is the protocol.
+
+A model is named by its Hugging Face repository, the commit and a `chutes-model-manifest/v1`
+digest: SHA-256 over the repository, the commit and the path, size and SHA-256 of every file the agent
+checked, sorted by path. The repository and the commit are the launch's own words; only the digest
+binds the files. Compute it yourself from the repository, or take it from somebody you trust.
+`chutes_attest/model_manifest.py` computes it from a downloaded snapshot (`compute_manifest`) or a
+published manifest (`manifest_digest`).
 
 Under such a manifest a pass also means:
 
@@ -178,6 +186,16 @@ Under such a manifest a pass also means:
 - no operator `guest_ops` login was granted in the guest this boot (rows `runtime_events`);
 - in receipt mode, the open placement in the log is the workload the statement names (row
   `runtime_events_placement`).
+
+The row `runtime_events` names the models recorded for the open placement: the agent compared the
+files of each with that digest before the workload started. To accept only the models you expect, pass
+`--expected-models models.json`, a JSON list of `repo_id`, `revision` and `manifest_sha256`: an
+instance whose log records others, or none, is NOT VERIFIED. From Python, use
+`runtime_verifier.expected_models_check` on the result; its row fails for a result that did not pass.
+
+This says which files were checked. Which model answers is decided by the image and code of the
+placement, so compare those too: manifest mode prints them beside the models, and in receipt mode your
+intent pins them.
 
 Bare-metal SEV-SNP has no runtime register; there the log is bound by the agent's signed statement
 and the report's REPORT_DATA.
@@ -212,13 +230,39 @@ disable certificate verification (`--insecure`) to reach the bare address; that 
 
 ## GPU instances
 
-A GPU manifest (one with a `gpu` block), or a GPU instance in receipt mode, also requires NVIDIA
-GPU verification, which runs the `chutes-nvattest` verifier from `PATH`. chutes-nvattest is not
-published, so GPU instances cannot be verified with chutes-attest alone. The GPU options of `verify` (`--require-gpu`,
-`--expected-binding`, `--owner-token-env`) apply only to GPU instances.
+A GPU manifest (one with a `gpu` block), or a GPU instance in receipt mode, also requires NVIDIA's
+verdict on the GPUs. Once the machine's own checks have passed (the hardware, the measurements and, in
+receipt mode, the release receipt and your intent), chutes-attest reads the evidence of the GPUs and
+NVSwitches, which answers your nonce and the attested TLS key, and checks that every report is signed
+by an NVIDIA device. It then sends the evidence to NVIDIA's Remote Attestation Service and checks the
+signatures of the answer against pinned NVIDIA certificates. This needs outbound HTTPS to
+`nras.attestation.nvidia.com` and no GPU or other program on your computer. A pass means:
 
-The inference-evidence profile (below) does not use chutes-nvattest: it asks NVIDIA's Remote
-Attestation Service and checks the answer itself.
+- the evidence covers exactly the GPUs the manifest names, by number and architecture (`h100` and
+  `h200` are both Hopper);
+- NVIDIA confirms every GPU: it states that the certificate is valid and its revocation status good,
+  secure boot is on, debug is off, and the measurements match the reference values NVIDIA signs for
+  the driver and VBIOS;
+- the GPUs' signed reports state one multi-GPU mode, which the result names:
+
+| Mode | What the devices sign |
+|---|---|
+| `none` | a GPU passed through on its own. Several Hopper GPUs in one instance are refused in this mode |
+| `protected-pcie` | a whole board of 8 Hopper GPUs in NVIDIA's Protected PCIe mode, each linked to exactly the 4 attested NVSwitches; every NVSwitch signs lock status `01` and links to 8 GPUs, and is confirmed by NVIDIA with its BIOS |
+| `nvle` | Blackwell GPUs with NVLink encryption on |
+
+Reports whose additional data starts with a header (`NVDAOD`), as newer NVIDIA drivers write it, are
+judged in NVIDIA's claims version 4.0, all others in 3.0. In 4.0 NVIDIA must also state that the answers
+it got on revocation are signed and fresh. A header of an unknown version is no verdict, and NVIDIA is
+not asked.
+
+NVIDIA receives the reports and certificates, which identify the devices, the nonce they answer and
+your IP address. When its service gives no answer, or one this version cannot check, there is no
+verdict, and the instance is not verified. In manifest mode `verify` then says that verification could
+not complete; in receipt mode the row `runtime_evidence` names the reason.
+
+The GPU options of `verify` (`--require-gpu`, `--expected-binding`, `--owner-token-env`) apply only
+to GPU instances.
 
 ## Inference evidence
 
@@ -262,7 +306,7 @@ with the answer. A verdict is `pass` only when every check passes:
 | I6 measurement | MRTD and RTMR0-3 equal a row of the measurement list |
 | I4 key binding | REPORTDATA[0:32] binds `n` in the layout of the matched row's VM image version |
 | I5 responder | REPORTDATA[32:64] binds the attestation service's RSA key, whose signature covers the nonce, the quote, the GPU evidence and (from 1.6.0) the workload |
-| I7 GPU | every GPU is of the model of one of the row's GPU types (its identity certificate's chip, and from Blackwell on its report's `CHIP_INFO`) and its report's SPDM request carries `n`; NVIDIA's Remote Attestation Service verdict on every GPU under `n`, its tokens checked against NVIDIA's keys and valid at the time of the answer, each GPU token naming that GPU's leaf certificate (`ueid`) and model (`hwmodel`); and the confidential-computing mode rule for the GPUs' architecture and the row's GPU count (Hopper: a whole Protected-PCIe board, 8 GPUs each signing links to the same 4 NVSwitches) |
+| I7 GPU | every GPU is of the model of one of the row's GPU types (its identity certificate's chip, and from Blackwell on its report's `CHIP_INFO`) and its report's SPDM request carries `n`; NVIDIA's Remote Attestation Service verdict on every GPU under `n`, its tokens checked against NVIDIA's keys and valid at the time of the answer, each GPU token naming that GPU's leaf certificate (`ueid`) and model (`hwmodel`); and the confidential-computing mode rule for the GPUs' architecture and the row's GPU count (Hopper: a whole Protected-PCIe board, 8 GPUs each signing links to the same 4 NVSwitches; or, on a row of one GPU, that GPU signing single-GPU passthrough, without NVSwitches) |
 | P8 workload | from VM image 1.6.0: the attested chute is the one you asked for, the launch config is the listed one, and optionally the image digest is the one `GET /chutes/image_digests` lists for the listed version |
 
 What a pass means: the key was bound, for your nonce, into a quote by the attestation service of
@@ -409,6 +453,12 @@ assert result.passed
 print(result.pinned_cert_pem)
 ```
 
+A result whose `passed` is false is a refusal: the instance failed a check. Without a verdict (Intel's
+collateral or NVIDIA's service could not be had, for example) `verify_instance` raises
+`chutes_attest.tdx_verify.VerifierUnavailable`, and the same call may be tried again. Its subclass
+`UpdateRequired` means that trying again does not help until this package or the machine's NVIDIA driver
+is updated; the message names which. For a GPU instance pass `owner_token`.
+
 `chutes_attest.offline` re-verifies stored evidence (TDX with its DCAP collateral, SEV-SNP with
 its certificate chain and CRL, GCE vTPM quotes) at a caller-chosen instant without network
 access.
@@ -427,7 +477,7 @@ tests are in `web/README.md`.
 
 | Path | Contents |
 |---|---|
-| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `offline.py`, `inference_evidence/` (inference instances' evidence), `e2e_verifier.py` (the e2e-verifier sidecar) |
+| `chutes_attest/` | the package: `cli.py` (command line), `verifier.py` (manifest mode), `runtime_verifier.py` (receipt mode), `runtime_events.py` and `model_manifest.py` (runtime events, model digests), `tdx_*`, `snp_*`, `gcp_*` (per-platform verification), `gpu_verify.py` and `gpu_nras.py` (GPU instances), `offline.py`, `inference_evidence/` (inference instances' evidence), `e2e_verifier.py` (the e2e-verifier sidecar) |
 | `tests/unit/` | the test suite |
 | `tests/assets/` | real evidence: TDX quotes and Intel collateral, SEV-SNP reports, AMD and Google certificates; `inference/`: inference instances' evidence with Intel collateral and NVIDIA answers |
 | `tests/vectors/` | TDX and SEV-SNP policy vectors, pinned by sha256 |
@@ -438,8 +488,8 @@ tests are in `web/README.md`.
 
 [PolyForm Shield 1.0.0](https://polyformproject.org/licenses/shield/1.0.0) (`LICENSE`): any use,
 including commercial, except providing a product that competes with Chutes.
-`chutes_attest/inference_evidence/` and its TypeScript port in `web/` are under the MIT License
-(`NOTICE`); `web/dcap/dcap.wasm` is compiled from dcap-qvl (MIT) and the crates its `Cargo.lock`
+`chutes_attest/inference_evidence/`, its TypeScript port in `web/` and `chutes_attest/policy/` are
+under the MIT License (`NOTICE`); `web/dcap/dcap.wasm` is compiled from dcap-qvl (MIT) and the crates its `Cargo.lock`
 names, each under its own licence (`NOTICE`). The certificates,
 collateral and attestation answers published by Intel, AMD, Google and NVIDIA that it pins or
 tests with are theirs (`NOTICE`).

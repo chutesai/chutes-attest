@@ -1,6 +1,9 @@
-// The device-signed SPDM GET_MEASUREMENTS report of a GPU (nvattest/spdm.py, the GPU half).
+// The device-signed SPDM GET_MEASUREMENTS report of a GPU (nvattest/spdm.py, the GPU half), in both
+// layouts of its opaque data (chutes_attest/inference_evidence/gpu_report.py), which NVIDIA describes
+// at https://docs.nvidia.com/attestation/specs/latest/opaque-data-format.html.
 
 import { toHex } from "../bytes.js";
+import { InferenceEvidenceError } from "../common.js";
 
 const REQUEST_LENGTH = 37;
 const RESPONSE_HEADER_LENGTH = 8;
@@ -8,6 +11,13 @@ const NONCE_LENGTH = 32;
 const OPAQUE_LENGTH_SIZE = 2;
 const TLV_HEADER_LENGTH = 4;
 const PDI_LENGTH = 8;
+// The header of the opaque data: ``NVDAOD``, the profile (u16), the major version, the minor version,
+// the patch and a padding byte. Each field after it has a value type (u16) between type and size.
+const MAGIC = "4e5644414f44";
+const HEADER_LENGTH = 12;
+const HEADED_FIELD_LENGTH = 6;
+export const PROFILE = 0;
+export const MAJOR = 2;
 
 export const FEATURE_FLAG_NAMES: Record<string, string> = { "0": "SPT", "1": "MPT", "2": "PPCIE" };
 const GPU_PROTECTED_PCIE_STATUS = 21;
@@ -22,6 +32,13 @@ const GPU_CONSUMED_TYPES = new Set([GPU_PROTECTED_PCIE_STATUS, GPU_SWITCH_PDI, G
 const GPU_RECORDED_TYPES = new Set([GPU_LOCK_SWITCH_STATUS, GPU_LINK_CONN, GPU_SYS_ENABLE_STATUS, GPU_CHIP_INFO]);
 
 export class SpdmError extends Error {}
+
+/** A report whose opaque data has a header this version does not know: no verdict. */
+export class UnknownLayout extends InferenceEvidenceError {
+  constructor(message: string) {
+    super(message, "gpu_report_layout_unknown");
+  }
+}
 
 function leUint(raw: Uint8Array, name: string): bigint {
   if (raw.length === 0) throw new SpdmError(`${name} is empty`);
@@ -40,7 +57,8 @@ export function statusHex(raw: Uint8Array | null): string | null {
   return raw === null ? null : toHex(raw);
 }
 
-function opaqueTlvs(report: Uint8Array): [number, Uint8Array][] {
+/** The opaque data, or ``SpdmError`` for a report cut off before its end. */
+function opaqueData(report: Uint8Array): Uint8Array {
   if (report.length <= REQUEST_LENGTH) throw new SpdmError("report is not longer than the GET_MEASUREMENTS request");
   const response = report.subarray(REQUEST_LENGTH);
   if (response.length < RESPONSE_HEADER_LENGTH) throw new SpdmError("MEASUREMENTS response header is truncated");
@@ -51,18 +69,56 @@ function opaqueTlvs(report: Uint8Array): [number, Uint8Array][] {
   const opaqueLength = response[offset]! | (response[offset + 1]! << 8);
   offset += OPAQUE_LENGTH_SIZE;
   if (offset + opaqueLength > response.length) throw new SpdmError("opaque data runs past the end of the report");
-  const opaque = response.subarray(offset, offset + opaqueLength);
+  return response.subarray(offset, offset + opaqueLength);
+}
+
+function dataHasHeader(data: Uint8Array, name: string): boolean {
+  if (toHex(data.subarray(0, MAGIC.length / 2)) !== MAGIC) return false;
+  if (data.length < HEADER_LENGTH) throw new SpdmError("the header of the opaque data is cut off");
+  const profile = data[6]! | (data[7]! << 8);
+  const [major, minor, patch] = data.subarray(8, 11);
+  if (profile !== PROFILE || major !== MAJOR) {
+    throw new UnknownLayout(
+      `${name} has opaque data of version ${major}.${minor}.${patch}, profile ${profile}, and ` +
+        `this version of chutes-attest reads version ${MAJOR}, profile ${PROFILE}`,
+    );
+  }
+  return true;
+}
+
+/** ``has_header``: whether the opaque data has the header, in a version this module reads; false for
+ * a report cut off before its end, which ``parseGpuReport`` refuses. */
+export function hasHeader(report: Uint8Array, name = "the report"): boolean {
+  let data: Uint8Array;
+  try {
+    data = opaqueData(report);
+  } catch (error) {
+    if (error instanceof SpdmError) return false;
+    throw error;
+  }
+  return dataHasHeader(data, name);
+}
+
+/** The fields by type, in both layouts. With a header, its major version is OPAQUE_DATA_VERSION,
+ * whatever a field of that type holds. The value type isn't checked here. NVIDIA's service checks it
+ * where it compares a field with a reference value. */
+function opaqueTlvs(report: Uint8Array, name: string): [number, Uint8Array][] {
+  const opaque = opaqueData(report);
+  const headed = dataHasHeader(opaque, name);
+  const fieldHeader = headed ? HEADED_FIELD_LENGTH : TLV_HEADER_LENGTH;
   const tlvs: [number, Uint8Array][] = [];
-  let position = 0;
+  let position = headed ? HEADER_LENGTH : 0;
   while (position < opaque.length) {
-    if (position + TLV_HEADER_LENGTH > opaque.length) throw new SpdmError("opaque-data TLV header runs past the opaque block");
+    if (position + fieldHeader > opaque.length) throw new SpdmError("opaque-data TLV header runs past the opaque block");
     const type = opaque[position]! | (opaque[position + 1]! << 8);
-    const size = opaque[position + 2]! | (opaque[position + 3]! << 8);
-    position += TLV_HEADER_LENGTH;
+    position += fieldHeader;
+    const size = opaque[position - 2]! | (opaque[position - 1]! << 8);
     if (position + size > opaque.length) throw new SpdmError(`opaque-data TLV ${type} runs past the opaque block`);
-    tlvs.push([type, opaque.subarray(position, position + size)]);
+    const version = headed && type === GPU_OPAQUE_DATA_VERSION;
+    tlvs.push([type, version ? Uint8Array.of(MAJOR) : opaque.subarray(position, position + size)]);
     position += size;
   }
+  if (headed && !tlvs.some(([type]) => type === GPU_OPAQUE_DATA_VERSION)) tlvs.push([GPU_OPAQUE_DATA_VERSION, Uint8Array.of(MAJOR)]);
   return tlvs;
 }
 
@@ -109,8 +165,8 @@ export function describeReport(report: GpuReport): string {
   return `(feature_flag=${featureFlag(report)}, opaque_data_version=${report.opaqueDataVersion}, protected_pcie_status=${statusHex(report.protectedPcieStatusRaw)})`;
 }
 
-export function parseGpuReport(report: Uint8Array): GpuReport {
-  const tlvs = opaqueTlvs(report);
+export function parseGpuReport(report: Uint8Array, name = "the report"): GpuReport {
+  const tlvs = opaqueTlvs(report, name);
   const values = new Map<number, Uint8Array>();
   for (const [type, value] of tlvs) {
     if (GPU_CONSUMED_TYPES.has(type)) {
